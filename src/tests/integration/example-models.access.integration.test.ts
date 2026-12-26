@@ -216,9 +216,9 @@ describe( 'example models access matrix (real MongoDB)', () =>
 
             expect( viaAdmin ).toMatchObject({ title: 'Intern (draft)', status: 'draft' });
 
-            const denied = await models.jobs.get( seed.staffJobId.toString(), { as: 'basicDTO', access: false });
+            const bypassed = await models.jobs.get( seed.draftJobId.toString(), { as: 'basicDTO', access: false });
 
-            expect( denied ).toBeNull();
+            expect( bypassed ).toMatchObject({ title: 'Intern (draft)', status: 'draft' });
 
             const listed = await models.jobs.list(
             {

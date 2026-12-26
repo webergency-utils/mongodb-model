@@ -2592,7 +2592,7 @@ export abstract class AbstractBaseModel
         pipeline: Document[],
         countPipeline: Document[] | undefined,
         options: any,
-        sort: Document,
+        sort: Document | undefined,
         conversion: K,
         benchmark?: Benchmark,
         includeCount?: boolean
@@ -2745,7 +2745,7 @@ export abstract class AbstractBaseModel
     protected async *_executeStream<K extends keyof Extensions['converters']>(
         pipeline: Document[],
         options: any,
-        sort: Document,
+        sort: Document | undefined,
         conversion: K
     ): AsyncGenerator<Awaited<ReturnType<Extensions['converters'][K]['converter']>>>
     {
@@ -2884,8 +2884,9 @@ export abstract class AbstractBaseModel
             const effectiveCursor = normalizeCursorOption( resolvedList );
             const cursorNullSafe = this._resolveCursorNullSafe( resolvedList.cursorNullSafe );
             const isSearchQuery = Boolean( resolvedList.search || resolvedList.vectorSearch );
+            const hasPipelineSort = Boolean( Array.isArray( resolvedList.pipeline ) && resolvedList.pipeline.some(( stage: any ) => stage && typeof stage === 'object' && '$sort' in stage ));
             const { sort: rawSort, projection: explicitProjection, countLimit, cursor: _cursor, after: _after, before: _before, count: _count, ...countRest } = resolvedList;
-            const sort = ( isSearchQuery && !rawSort && !effectiveCursor )
+            const sort = (( isSearchQuery || hasPipelineSort ) && !rawSort && !effectiveCursor )
                 ? undefined
                 : ( !(( rawSort ?? { [this._idField] : 1 })[this._idField])
                     ? { ...( rawSort ?? {}), [this._idField] : 1 }
@@ -3005,8 +3006,9 @@ export abstract class AbstractBaseModel
             const effectiveCursor = normalizeCursorOption( resolvedList );
             const cursorNullSafe = this._resolveCursorNullSafe( resolvedList.cursorNullSafe );
             const isSearchQuery = Boolean( resolvedList.search || resolvedList.vectorSearch );
+            const hasPipelineSort = Boolean( Array.isArray( resolvedList.pipeline ) && resolvedList.pipeline.some(( stage: any ) => stage && typeof stage === 'object' && '$sort' in stage ));
             const { sort: rawSort, projection: explicitProjection } = resolvedList;
-            const sort = ( isSearchQuery && !rawSort && !effectiveCursor )
+            const sort = (( isSearchQuery || hasPipelineSort ) && !rawSort && !effectiveCursor )
                 ? undefined
                 : ( !(( rawSort ?? { [this._idField] : 1 })[this._idField])
                     ? { ...( rawSort ?? {}), [this._idField] : 1 }

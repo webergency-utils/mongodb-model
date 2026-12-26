@@ -117,19 +117,31 @@ describe( 'example models root query (real MongoDB)', () =>
         });
     });
 
-    test( 'list access deny returns empty', async() =>
+    test( 'list access deny returns empty and access false bypasses defaults', async() =>
     {
-        await withAuth( models, { role: 'guest' }, async() =>
+        await withAuth( models, { role: 'recruiter' }, async() =>
         {
             const denied = await models.jobs.list(
+            {
+                count: true
+            },
+            'basicDTO' );
+
+            expect( denied.items ).toEqual([]);
+            expect( denied.total ).toBe( 0 );
+        });
+
+        await withAuth( models, { role: 'guest' }, async() =>
+        {
+            const bypassed = await models.jobs.list(
             {
                 access  : false,
                 count   : true
             },
             'basicDTO' );
 
-            expect( denied.items ).toEqual([]);
-            expect( denied.total ).toBe( 0 );
+            expect( bypassed.total ).toBe( 4 );
+            expect( bypassed.items.length ).toBe( 4 );
         });
     });
 
@@ -271,8 +283,10 @@ describe( 'example models root query (real MongoDB)', () =>
 
             await models.jobs.list({ limit: 1, count: false }, 'basicDTO' );
             await models.jobs.count([]);
+            await models.jobs.aggregate([{ $limit: 1 }]);
 
             expect( events ).toContain( 'list' );
+            expect( events ).toContain( 'count' );
             expect( events ).toContain( 'aggregate' );
 
             unsubscribe();

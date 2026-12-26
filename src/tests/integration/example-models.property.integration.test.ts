@@ -291,8 +291,10 @@ describe( 'example models property ApplicationModel (real MongoDB)', () =>
 
             await models.applications.list({ limit: 1, count: false }, 'basicDTO' );
             await models.applications.count([]);
+            await models.applications.aggregate([{ $limit: 1 }]);
 
             expect( ops ).toContain( 'list' );
+            expect( ops ).toContain( 'count' );
             expect( ops ).toContain( 'aggregate' );
 
             off();

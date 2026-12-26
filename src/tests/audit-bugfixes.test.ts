@@ -1260,4 +1260,29 @@ describe( 'Audit Bugfixes Regression Suite', () =>
             expect( pCol.spies.aggregate ).toHaveBeenCalledTimes( 4 );
         });
     });
+
+    it( 'list and stream preserve custom pipeline $sort without appending default _id sort', async() =>
+    {
+        const host = new TestModels();
+        const col = makeCollection( 'custom_sort', 'testdb', [ { _id : new ObjectId(), name : 'Alpha', customRank : 10 } ] );
+        const model = defineModel<any>( host, col.collection, {} );
+
+        await model.list({ pipeline : [ { $sort : { customRank : -1 } } ] });
+        const listPipeline = col.spies.aggregate.mock.calls[0]![0] as any[];
+        const listSortStages = listPipeline.filter( s => '$sort' in s );
+
+        expect( listSortStages ).toEqual([ { $sort : { customRank : -1 } } ]);
+
+        col.spies.aggregate.mockClear();
+
+        for await( const _item of model.stream({ pipeline : [ { $sort : { customRank : -1 } } ] }))
+        {
+            void _item;
+        }
+
+        const streamPipeline = col.spies.aggregate.mock.calls[0]![0] as any[];
+        const streamSortStages = streamPipeline.filter( s => '$sort' in s );
+
+        expect( streamSortStages ).toEqual([ { $sort : { customRank : -1 } } ]);
+    });
 });
