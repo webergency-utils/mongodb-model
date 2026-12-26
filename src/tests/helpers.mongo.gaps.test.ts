@@ -122,10 +122,11 @@ describe( 'mongo helper coverage gaps', () =>
         expect( isExclusionProjection({ a: 0, nested: { b: 0 } })).toBe( true );
     });
 
-    test( 'projectionToProject supports arrays and rejects bad types', () =>
+    test( 'projectionToProject supports arrays, booleans, and rejects bad types', () =>
     {
         expect( projectionToProject({ tags: [ '$a', new ObjectId(), null ] } as any, 'items' )).toBeDefined();
-        expect(() => projectionToProject({ a: true as any }, 'items' )).toThrow( /Unsupported projection/ );
+        expect( projectionToProject({ a: true as any }, 'items' )).toEqual({ 'items.a': '$items.a' });
+        expect(() => projectionToProject({ a: Symbol( 'bad' ) as any }, 'items' )).toThrow( /Unsupported projection/ );
     });
 
     test( 'optimizeMatch skips undefined and flattens', () =>

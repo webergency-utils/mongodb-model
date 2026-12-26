@@ -1,6 +1,6 @@
 export class ModelError extends Error
 {
-    public readonly code: string;
+    readonly code : string;
 
     constructor( model: object, message: string, cause?: Error );
     constructor( code: string, model: object, message: string, cause?: Error );
@@ -51,14 +51,14 @@ export class ModelAccessDeniedError extends ModelError
 }
 
 export type ModelValidationIssue =
-{
-    message : string
-    path?   : ReadonlyArray<string | number | symbol>
-};
+    {
+        message : string
+        path?   : ReadonlyArray<string | number | symbol>
+    };
 
 export class ModelValidationError extends ModelError
 {
-    public readonly issues: ReadonlyArray<ModelValidationIssue>;
+    readonly issues : ReadonlyArray<ModelValidationIssue>;
 
     constructor( model: object, message: string, issues: ReadonlyArray<ModelValidationIssue> = [], cause?: Error )
     {
@@ -82,8 +82,8 @@ export class ModelAccessConfigError extends ModelError
 
 export class ModelVersionConflictError extends ModelError
 {
-    public readonly id?: unknown;
-    public readonly expectedVersion?: number;
+    readonly id?              : unknown;
+    readonly expectedVersion? : number;
 
     constructor( model: object, id?: unknown, expectedVersion?: number, message?: string )
     {
@@ -102,8 +102,8 @@ export class ModelVersionConflictError extends ModelError
 
 export class ModelIdCollisionError extends ModelError
 {
-    public readonly id?: unknown;
-    public readonly attempts: number;
+    readonly id?      : unknown;
+    readonly attempts : number;
 
     constructor( model: object, id: unknown, attempts: number, message?: string, cause?: Error )
     {
@@ -116,6 +116,79 @@ export class ModelIdCollisionError extends ModelError
 
         this.id = id;
         this.attempts = attempts;
+
+        Error.captureStackTrace( this, cause ? cause.constructor : this.constructor );
+    }
+}
+
+export type ModelCursorErrorReason =
+    | 'INVALID_FORMAT'
+    | 'INVALID_SIGNATURE'
+    | 'SORT_MISMATCH'
+    | 'INVALID_VALUE';
+
+const STANDALONE_CURSOR_TARGET = Object.freeze({ constructor : { name : 'Cursor' } });
+
+export class ModelCursorError extends ModelError
+{
+    readonly reason       : ModelCursorErrorReason;
+    readonly cursor?      : string;
+    readonly rawMessage   : string;
+    readonly boundToModel : boolean;
+
+    constructor( message: string, reason?: ModelCursorErrorReason, cursor?: string, cause?: Error );
+    constructor( model: object, message: string, reason?: ModelCursorErrorReason, cursor?: string, cause?: Error );
+    constructor(
+        modelOrMessage: object | string,
+        messageOrReason?: string | ModelCursorErrorReason,
+        reasonOrCursor?: ModelCursorErrorReason | string,
+        cursorOrCause?: string | Error,
+        maybeCause?: Error
+    )
+    {
+        const hasModel = typeof modelOrMessage === 'object' && modelOrMessage !== null;
+        const target = hasModel ? modelOrMessage : STANDALONE_CURSOR_TARGET;
+        const rawMessage = hasModel ? ( messageOrReason as string ) : modelOrMessage;
+        const reason = ( hasModel ? ( reasonOrCursor as ModelCursorErrorReason | undefined ) : ( messageOrReason as ModelCursorErrorReason | undefined )) ?? 'INVALID_FORMAT';
+        const cursor = hasModel
+            ? ( typeof cursorOrCause === 'string' ? cursorOrCause : undefined )
+            : ( typeof reasonOrCursor === 'string' ? reasonOrCursor : undefined );
+        const cause = hasModel
+            ? ( cursorOrCause instanceof Error ? cursorOrCause : maybeCause )
+            : ( cursorOrCause instanceof Error ? cursorOrCause : undefined );
+
+        super( 'MODEL_CURSOR_ERROR', target, rawMessage, cause );
+
+        this.reason = reason;
+        this.cursor = cursor;
+        this.rawMessage = rawMessage;
+        this.boundToModel = hasModel;
+
+        Error.captureStackTrace( this, cause ? cause.constructor : this.constructor );
+    }
+
+    withModel( model: object ): ModelCursorError
+    {
+        if( this.boundToModel ){ return this }
+
+        return new ModelCursorError( model, this.rawMessage, this.reason, this.cursor, this.cause instanceof Error ? this.cause : undefined );
+    }
+}
+
+export type ModelMigrationErrorCode =
+    | 'MODEL_MIGRATION_ERROR'
+    | 'MODEL_MIGRATION_LOCKED'
+    | 'MODEL_MIGRATION_CONFLICT';
+
+export class ModelMigrationError extends ModelError
+{
+    readonly migrationId? : string;
+
+    constructor( model: object, message: string, migrationId?: string, code: ModelMigrationErrorCode = 'MODEL_MIGRATION_ERROR', cause?: Error )
+    {
+        super( code, model, message, cause );
+
+        this.migrationId = migrationId;
 
         Error.captureStackTrace( this, cause ? cause.constructor : this.constructor );
     }

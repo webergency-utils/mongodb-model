@@ -9,26 +9,26 @@ import
     SmartFilterMethod,
     SyncComputedPropertyMethod
 }
-from './types/internal.js';
+    from './types/internal.js';
 
 export type SmartFilterResolverOptions =
-{
-    prefix?         : string
-    parentResolve?  : ( smartFilter: Record<string, any> ) => Promise<any>
-};
+    {
+        prefix?        : string
+        parentResolve? : ( smartFilter: Record<string, any> ) => Promise<any>
+    };
 
 export type ComputedPropertyResolverOptions =
-{
-    prefix?         : string
-    parentResolve?  : ( properties?: ComputedPropertiesParam<any> ) => Promise<any>
-};
+    {
+        prefix?        : string
+        parentResolve? : ( properties?: ComputedPropertiesParam<any> ) => Promise<any>
+    };
 
 export class SmartFilterResolver
 {
-    #model: object;
-    #smartFilters: any;
-    #prefix?: string;
-    #parentResolve?: ( smartFilter: Record<string, any> ) => Promise<any>;
+    #model          : object;
+    #smartFilters   : any;
+    #prefix?        : string;
+    #parentResolve? : ( smartFilter: Record<string, any> ) => Promise<any>;
 
     constructor( model: object, smartFilters: any, options?: SmartFilterResolverOptions )
     {
@@ -38,30 +38,34 @@ export class SmartFilterResolver
         this.#parentResolve = options?.parentResolve;
     }
 
-    async resolve( smartFilter: Record<string, any> ): Promise<{ filter?: Filter<any>, pipeline?: Document[] } | { [prefix: string]: { filter?: Filter<any>, pipeline?: Document[] } }>
+    async resolve( smartFilter: Record<string, any> ): Promise<{ filter? : Filter<any>, pipeline? : Document[] } | { [prefix: string] : { filter? : Filter<any>, pipeline? : Document[] } }>
     {
-        if( this.#prefix !== undefined )
-        {
-            return this.#resolveProperty( smartFilter );
-        }
+        if( this.#prefix !== undefined ){ return this.#resolveProperty( smartFilter ) }
 
         return this.#resolveRoot( smartFilter );
     }
 
-    async #resolveRoot( smartFilter: Record<string, any> ): Promise<{ filter?: Filter<any>, pipeline?: Document[] }>
+    async #resolveRoot( smartFilter: Record<string, any> ): Promise<{ filter? : Filter<any>, pipeline? : Document[] }>
     {
         const pipeline: Document[] = [];
         let filter: Filter<any> = {};
         const extraFilters: Record<string, any> = {};
 
-        for( const [ key, value ] of Object.entries( smartFilter ) )
+        for( const [ key, value ] of Object.entries( smartFilter ))
         {
-            if( hasPublicMethod( this.#smartFilters, key ) )
+            if( hasPublicMethod( this.#smartFilters, key ))
             {
                 const result = await (( this.#smartFilters as any )[key] as SmartFilterMethod )( value );
 
-                result.pipeline && pipeline.push( ...result.pipeline );
-                result.filter && ( filter = { $and: [{ ...filter }, result.filter ].filter( f => Object.keys( f ).length > 0 ) });
+                if( result.pipeline )
+                {
+                    pipeline.push( ...result.pipeline );
+                }
+
+                if( result.filter )
+                {
+                    filter = { $and : [{ ...filter }, result.filter ].filter( f => Object.keys( f ).length > 0 ) };
+                }
             }
             else
             {
@@ -77,22 +81,29 @@ export class SmartFilterResolver
         return { filter, pipeline };
     }
 
-    async #resolveProperty( smartFilter: Record<string, any> ): Promise<{ [prefix: string]: { filter?: Filter<any>, pipeline?: Document[] } }>
+    async #resolveProperty( smartFilter: Record<string, any> ): Promise<{ [prefix: string] : { filter? : Filter<any>, pipeline? : Document[] } }>
     {
-        const result: { [path: string]: { filter?: Filter<any>, pipeline?: Document[] }} = {};
+        const result: { [path: string] : { filter? : Filter<any>, pipeline? : Document[] } } = {};
         const pipeline: Document[] = [];
         let filter: Filter<any> = {};
         const extraFilters: Document = {};
         const prefix = this.#prefix!;
 
-        for( const [ key, value ] of Object.entries( smartFilter ) )
+        for( const [ key, value ] of Object.entries( smartFilter ))
         {
-            if( hasPublicMethod( this.#smartFilters, key ) )
+            if( hasPublicMethod( this.#smartFilters, key ))
             {
                 const resolved = await (( this.#smartFilters as any )[key] as SmartFilterMethod )( value );
 
-                resolved.pipeline && pipeline.push( ...addPrefixToPipeline( resolved.pipeline, prefix ));
-                resolved.filter && ( filter = { $and: [{ ...filter }, addPrefixToFilter( resolved.filter, prefix )].filter( f => Object.keys( f ).length > 0 ) });
+                if( resolved.pipeline )
+                {
+                    pipeline.push( ...addPrefixToPipeline( resolved.pipeline, prefix ));
+                }
+
+                if( resolved.filter )
+                {
+                    filter = { $and : [{ ...filter }, addPrefixToFilter( resolved.filter, prefix )].filter( f => Object.keys( f ).length > 0 ) };
+                }
             }
             else
             {
@@ -135,10 +146,10 @@ export class SmartFilterResolver
 
 export class ComputedPropertyResolver
 {
-    #model: object;
-    #computedProperties: any;
-    #prefix?: string;
-    #parentResolve?: ( properties?: ComputedPropertiesParam<any> ) => Promise<any>;
+    #model              : object;
+    #computedProperties : any;
+    #prefix?            : string;
+    #parentResolve?     : ( properties?: ComputedPropertiesParam<any> ) => Promise<any>;
 
     constructor( model: object, computedProperties: any, options?: ComputedPropertyResolverOptions )
     {
@@ -148,64 +159,66 @@ export class ComputedPropertyResolver
         this.#parentResolve = options?.parentResolve;
     }
 
-    async resolve( properties?: ComputedPropertiesParam<any> ): Promise<Awaited<ReturnType<SyncComputedPropertyMethod>> | { [path: string]: Awaited<ReturnType<SyncComputedPropertyMethod>> }>
+    async resolve( properties?: ComputedPropertiesParam<any> ): Promise<Awaited<ReturnType<SyncComputedPropertyMethod>> | { [path: string] : Awaited<ReturnType<SyncComputedPropertyMethod>> }>
     {
         if( typeof properties === 'function' )
         {
             properties = properties();
         }
 
-        if( Array.isArray( properties ) )
+        if( Array.isArray( properties ))
         {
-            properties = properties.reduce(( acc, val ) => { acc[val] = null; return acc }, {} as any );
+            properties = properties.reduce(( acc, val ) => 
+            {
+                acc[val] = null;
+
+                return acc; 
+            }, {} as any );
         }
 
-        if( this.#prefix !== undefined )
-        {
-            return this.#resolveProperty( properties );
-        }
+        if( this.#prefix !== undefined ){ return this.#resolveProperty( properties ) }
 
         return this.#resolveRoot( properties );
     }
 
     async #resolveRoot( properties?: ComputedPropertiesParam<any> ): Promise<Awaited<ReturnType<SyncComputedPropertyMethod>>>
     {
-        const result: ReturnType<ComputedPropertyMethod> = { fields: {}, pipeline: [] };
+        const result: ReturnType<ComputedPropertyMethod> = { fields : {}, pipeline : [] };
 
-        for( const property in ( properties as object ) )
+        for( const property in ( properties as object ))
         {
-            if( hasPublicMethod( this.#computedProperties, property ) )
+            if( hasPublicMethod( this.#computedProperties, property ))
             {
-                const resolvedProperties: Awaited<ReturnType<ComputedPropertyMethod>> = await ( this.#computedProperties as any )[property](( properties as any )[property] );
+                const resolvedProperties: Awaited<ReturnType<ComputedPropertyMethod>> = await ( this.#computedProperties as any )[property](( properties as any )[property]);
 
                 result.fields = { ...result.fields, ...resolvedProperties.fields };
-                result.pipeline?.push( ...( resolvedProperties.pipeline || [] ));
+                result.pipeline?.push( ...( resolvedProperties.pipeline || []));
             }
         }
 
         return {
-            fields      : result.fields && Object.keys( result.fields ).length ? result.fields : null,
-            pipeline    : result.pipeline?.length ? result.pipeline : null
+            fields   : result.fields && Object.keys( result.fields ).length ? result.fields : null,
+            pipeline : result.pipeline?.length ? result.pipeline : null
         };
     }
 
-    async #resolveProperty( properties?: ComputedPropertiesParam<any> ): Promise<{ [path: string]: Awaited<ReturnType<SyncComputedPropertyMethod>> }>
+    async #resolveProperty( properties?: ComputedPropertiesParam<any> ): Promise<{ [path: string] : Awaited<ReturnType<SyncComputedPropertyMethod>> }>
     {
-        const result: { [path: string]: ReturnType<SyncComputedPropertyMethod>} = {};
-        let pipeline: Document[] = [];
-        let fields: Document = {};
+        const result: { [path: string] : ReturnType<SyncComputedPropertyMethod> } = {};
+        const pipeline: Document[] = [];
+        const fields: Document = {};
         const extraProperties: any = {};
         const prefix = this.#prefix!;
 
-        for( const property in ( properties as object ) )
+        for( const property in ( properties as object ))
         {
-            if( hasPublicMethod( this.#computedProperties, property ) )
+            if( hasPublicMethod( this.#computedProperties, property ))
             {
-                const resolvedProperties: Awaited<ReturnType<SyncComputedPropertyMethod>> = await (( this.#computedProperties as any )[property] )(( properties as any )[property] );
+                const resolvedProperties: Awaited<ReturnType<SyncComputedPropertyMethod>> = await (( this.#computedProperties as any )[property])(( properties as any )[property]);
 
                 for( const field in resolvedProperties.fields )
                 {
-                    fields[prefix + '.' + field] = addPrefixToFilter( resolvedProperties.fields![field], prefix );
+                    fields[prefix + '.' + field] = addPrefixToFilter( resolvedProperties.fields![field], prefix, true, true );
                 }
 
                 if( resolvedProperties.pipeline )
@@ -232,7 +245,7 @@ export class ComputedPropertyResolver
 
                 if( 'fields' in resolvedProperties && 'pipeline' in resolvedProperties )
                 {
-                    result[''] = resolvedProperties as { fields: Document, pipeline: Document[] };
+                    result[''] = resolvedProperties as { fields : Document, pipeline : Document[] };
                 }
                 else if( Object.keys( resolvedProperties ).length > 0 )
                 {

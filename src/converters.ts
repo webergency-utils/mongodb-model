@@ -5,9 +5,9 @@ import { AbstractConverterOptions, AbstractModelConverters } from './types/index
 
 export class ConverterManager<DBE extends Document>
 {
-    #model: object;
-    #converters: AbstractModelConverters<DBE>;
-    #onError?: ( error: unknown, operation?: string ) => void;
+    #model      : object;
+    #converters : AbstractModelConverters<DBE>;
+    #onError?   : ( error: unknown, operation?: string ) => void;
 
     constructor( model: object, converters: AbstractModelConverters<DBE>, onError?: ( error: unknown, operation?: string ) => void )
     {
@@ -26,11 +26,23 @@ export class ConverterManager<DBE extends Document>
         return this.#converters[conversion];
     }
 
-    async convert( dbe: DBE, conversion: string | number | symbol )
+    convert( dbe: DBE, conversion: string | number | symbol )
     {
         try
         {
-            return await convert( this.#model, this.#converters[conversion as keyof AbstractModelConverters<DBE>].converter, dbe, conversion );
+            const res = convert( this.#model, this.#converters[conversion as keyof AbstractModelConverters<DBE>].converter, dbe, conversion );
+
+            if( res instanceof Promise || ( typeof res === 'object' && res !== null && typeof ( res as PromiseLike<unknown> ).then === 'function' ))
+            {
+                return ( res as Promise<unknown> ).catch(( e: unknown ) =>
+                {
+                    this.#onError?.( e, `convert:${String( conversion )}` );
+
+                    throw e;
+                });
+            }
+
+            return res;
         }
         catch( e )
         {
@@ -42,17 +54,37 @@ export class ConverterManager<DBE extends Document>
 
     async convertMany( documents: Array<DBE | null>, conversion: string | number | symbol )
     {
-        return Promise.all( documents.map( dbe => dbe ? this.convert( dbe, conversion ) : null ));
+        const len = documents.length;
+        const results = new Array( len );
+        let hasPromise = false;
+
+        for( let i = 0; i < len; i++ )
+        {
+            const dbe = documents[i];
+
+            if( !dbe )
+            {
+                results[i] = null;
+                continue;
+            }
+
+            const res = this.convert( dbe, conversion );
+            results[i] = res;
+
+            if( res instanceof Promise || ( typeof res === 'object' && res !== null && typeof ( res as PromiseLike<unknown> ).then === 'function' ))
+            {
+                hasPromise = true;
+            }
+        }
+
+        return hasPromise ? Promise.all( results ) : results;
     }
 
-    async convertFrom( data: unknown, fromKey?: string ): Promise<Omit<DBE, '_id'> & { _id?: DBE['_id'], id?: any }>
+    async convertFrom( data: unknown, fromKey?: string ): Promise<Omit<DBE, '_id'> & { _id? : DBE['_id'], id? : any }>
     {
         const fromMap = this.#converters.from;
 
-        if( !fromMap || typeof fromMap !== 'object' )
-        {
-            throw new ModelError( 'MODEL_CONFIG_ERROR', this.#model, 'Converter fromKey not found' );
-        }
+        if( !fromMap || typeof fromMap !== 'object' ){ throw new ModelError( 'MODEL_CONFIG_ERROR', this.#model, 'Converter fromKey not found' ) }
 
         let resolvedKey = fromKey;
 
@@ -72,14 +104,11 @@ export class ConverterManager<DBE extends Document>
 
         const fn = resolvedKey ? fromMap[resolvedKey] : undefined;
 
-        if( typeof fn !== 'function' )
-        {
-            throw new ModelError( 'MODEL_CONFIG_ERROR', this.#model, `Converter fromKey "${String( resolvedKey ?? 'default' )}" not found` );
-        }
+        if( typeof fn !== 'function' ){ throw new ModelError( 'MODEL_CONFIG_ERROR', this.#model, `Converter fromKey "${String( resolvedKey ?? 'default' )}" not found` ) }
 
         try
         {
-            return await fn( data ) as Omit<DBE, '_id'> & { _id?: DBE['_id'], id?: any };
+            return await fn( data ) as Omit<DBE, '_id'> & { _id? : DBE['_id'], id? : any };
         }
         catch( e )
         {

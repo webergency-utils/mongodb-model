@@ -9,29 +9,38 @@ function isObjectId( value: unknown ): boolean
     return isLibraryObjectId( value ) || isForeignObjectIdLike( value );
 }
 
-export function i18n( i18n: { [key: string]: string } | string ): string
+export function i18n( i18n: { [key: string] : string } | string ): string
 {
     if( typeof i18n === 'string' ){ return i18n }
 
-    const locales: Set<string> = flowGet( 'locales' ) || new Set();
+    const locales: Set<string> | undefined = flowGet( 'locales' );
 
-    for( const locale of locales )
+    if( locales )
     {
-        if( Object.prototype.hasOwnProperty.call( i18n, locale ) )
+        for( const locale of locales )
         {
-            return i18n[locale]!;
+            if( Object.prototype.hasOwnProperty.call( i18n, locale )){ return i18n[locale]! }
         }
     }
 
     if( i18n.en ){ return i18n.en }
 
-    return i18n[Object.keys( i18n )[0]]!;
+    for( const key in i18n )
+    {
+        if( Object.prototype.hasOwnProperty.call( i18n, key )){ return i18n[key]! }
+    }
+
+    return undefined as unknown as string;
 }
 
-export function multiI18n( i18n: { [key: string]: string } | string ): {[key: string]: string }
+export function multiI18n( i18n: { [key: string] : string } | string ): { [key: string] : string }
 {
-    const locales: Set<string> = flowGet( 'locales' ) || new Set();
-    const result: {[key: string]: string } = {};
+    const locales: Set<string> | undefined = flowGet( 'locales' );
+    const result: { [key: string] : string } = {};
+
+    if( !locales ){ return result }
+
+    let fallback: string | undefined;
 
     for( const locale of locales )
     {
@@ -39,13 +48,14 @@ export function multiI18n( i18n: { [key: string]: string } | string ): {[key: st
         {
             result[locale] = i18n;
         }
-        else if( Object.prototype.hasOwnProperty.call( i18n, locale ) )
+        else if( Object.prototype.hasOwnProperty.call( i18n, locale ))
         {
             result[locale] = i18n[locale]!;
         }
         else
         {
-            result[locale] = i18n.en ?? i18n[Object.keys( i18n )[0]]!;
+            fallback ??= i18n.en ?? i18n[Object.keys( i18n )[0]]!;
+            result[locale] = fallback;
         }
     }
 
@@ -55,23 +65,42 @@ export function multiI18n( i18n: { [key: string]: string } | string ): {[key: st
 export function deleteNullishProperties<T, R = T>( obj: T ): R
 {
     if( typeof obj !== 'object' ){ throw new Error( 'Unsupported type ' + typeof obj ) }
-    else if( obj instanceof Date ){ return obj as R }
-    else if( isObjectId( obj ) ){ return obj as R }
-    else if( obj instanceof RegExp ){ return obj as R }
-    else if( obj === null || obj === undefined ){ return obj as unknown as R }
 
-    if( Array.isArray( obj ) )
+    if( obj === null || obj === undefined || obj instanceof Date || obj instanceof RegExp || isObjectId( obj ))
     {
-        return obj.map( value => value === null || value === undefined ? undefined : typeof value === 'object' ? deleteNullishProperties( value ) : value ).filter( value => value !== undefined ) as R;
+        return obj as unknown as R;
+    }
+
+    if( Array.isArray( obj ))
+    {
+        const out: unknown[] = [];
+
+        for( let i = 0; i < obj.length; i++ )
+        {
+            const value = obj[i];
+
+            if( value !== null && value !== undefined )
+            {
+                out.push( typeof value === 'object' ? deleteNullishProperties( value ) : value );
+            }
+        }
+
+        return out as R;
     }
 
     const result: Record<string, unknown> = {};
+    const record = obj as Record<string, unknown>;
 
-    for( const [ key, value ] of Object.entries( obj as object ) )
+    for( const key in record )
     {
-        if( value !== null && value !== undefined )
+        if( Object.prototype.hasOwnProperty.call( record, key ))
         {
-            result[key] = typeof value === 'object' ? deleteNullishProperties( value ) : value;
+            const value = record[key];
+
+            if( value !== null && value !== undefined )
+            {
+                result[key] = typeof value === 'object' ? deleteNullishProperties( value ) : value;
+            }
         }
     }
 
@@ -81,97 +110,131 @@ export function deleteNullishProperties<T, R = T>( obj: T ): R
 export function deleteUndefinedProperties<T, R = T>( obj: T ): R
 {
     if( typeof obj !== 'object' ){ throw new Error( 'Unsupported type ' + typeof obj ) }
-    else if( obj instanceof Date ){ return obj as R }
-    else if( isObjectId( obj ) ){ return obj as R }
-    else if( obj instanceof RegExp ){ return obj as R }
-    else if( obj === null ){ return obj as unknown as R }
 
-    if( Array.isArray( obj ) )
+    if( obj === null || obj instanceof Date || obj instanceof RegExp || isObjectId( obj ))
     {
-        return obj.map( value => value === undefined ? undefined : typeof value === 'object' ? deleteUndefinedProperties( value ) : value ).filter( value => value !== undefined ) as R;
+        return obj as unknown as R;
+    }
+
+    if( Array.isArray( obj ))
+    {
+        const out: unknown[] = [];
+
+        for( let i = 0; i < obj.length; i++ )
+        {
+            const value = obj[i];
+
+            if( value !== undefined )
+            {
+                out.push( typeof value === 'object' ? deleteUndefinedProperties( value ) : value );
+            }
+        }
+
+        return out as R;
     }
 
     const result: Record<string, unknown> = {};
+    const record = obj as Record<string, unknown>;
 
-    for( const [ key, value ] of Object.entries( obj as object ) )
+    for( const key in record )
     {
-        if( value !== undefined )
+        if( Object.prototype.hasOwnProperty.call( record, key ))
         {
-            result[key] = typeof value === 'object' ? deleteUndefinedProperties( value ) : value;
+            const value = record[key];
+
+            if( value !== undefined )
+            {
+                result[key] = typeof value === 'object' ? deleteUndefinedProperties( value ) : value;
+            }
         }
     }
 
     return result as R;
 }
 
-export function objectHash( obj: any, options: { sort?: boolean, alg?: 'plain' | 'sha1' | 'sha256' | 'cyrb64' } = {})
+const stringifyObjectId = ( item: any ) => isObjectId( item ) ? JSON.stringify( item.toString()) : undefined;
+
+export function objectHash( obj: any, options: { sort? : boolean, alg? : 'plain' | 'sha1' | 'sha256' | 'cyrb64' } = {})
 {
     const value = objectStringify( obj,
-    {
-        sortArrays                  : options.sort,
-        ignoreUndefinedProperties   : true,
-        stringify                   : ( item: any ) => isObjectId( item ) ? JSON.stringify( item.toString() ) : undefined
-    });
+        {
+            sortArrays                : options.sort,
+            ignoreUndefinedProperties : true,
+            stringify                 : stringifyObjectId
+        });
 
     return options.alg !== 'plain' ? createHash( options.alg ?? 'sha1' ).update( value ).digest( 'hex' ) : value;
 }
 
-export function objectHashID( obj: any, options: { sort?: boolean, alg?: 'sha1' | 'sha256' } = {})
+export function objectHashID( obj: any, options: { sort? : boolean, alg? : 'sha1' | 'sha256' } = {})
 {
-    return new ObjectId( objectHash( obj, options ).substring( 0, 24 ) );
+    return new ObjectId( objectHash( obj, options ).substring( 0, 24 ));
 }
+
+const UNSAFE_PATH_KEYS = new Set([ '__proto__', 'constructor', 'prototype' ]);
 
 export function objectSet( obj: Record<string, unknown>, path: string[], value: unknown )
 {
-    if( !path.length )
+    const len = path.length;
+
+    if( !len ){ throw new Error( 'Path is empty' ) }
+
+    let current: Record<string, unknown> = obj;
+
+    for( let i = 0; i < len - 1; i++ )
     {
-        throw new Error( 'Path is empty' );
+        const key = path[i]!;
+
+        if( UNSAFE_PATH_KEYS.has( key )){ throw new Error( `Unsafe path segment "${key}"` ) }
+
+        if( !Object.prototype.hasOwnProperty.call( current, key ) || !current[key] || typeof current[key] !== 'object' )
+        {
+            current[key] = {};
+        }
+
+        current = current[key] as Record<string, unknown>;
     }
 
-    if( path.length === 1 )
-    {
-        obj[ path[0] ] = value;
-    }
-    else
-    {
-        if( !obj[ path[0] ]){ obj[ path[0] ] = {} }
+    const lastKey = path[len - 1]!;
 
-        objectSet( obj[ path[0] ] as Record<string, unknown>, path.slice( 1 ), value );
-    }
+    if( UNSAFE_PATH_KEYS.has( lastKey )){ throw new Error( `Unsafe path segment "${lastKey}"` ) }
+
+    current[lastKey] = value;
 
     return obj;
 }
 
-export function objectGet( obj: Record<string, unknown>, path: string[] ): any
+export function objectGet( obj: Record<string, unknown>, path: string[]): any
 {
-    if( !path.length )
+    const len = path.length;
+
+    if( !len ){ throw new Error( 'Path is empty' ) }
+
+    let current: any = obj;
+
+    for( let i = 0; i < len; i++ )
     {
-        throw new Error( 'Path is empty' );
+        if( !current ){ return undefined }
+
+        current = current[path[i]];
     }
 
-    if( path.length === 1 )
-    {
-        return obj[ path[0] ];
-    }
-
-    if( !obj[ path[0] ]){ return undefined }
-
-    return objectGet( obj[ path[0] ] as Record<string, unknown>, path.slice( 1 ));
+    return current;
 }
 
 function objectFlattenRecursive( value: any, result: Record<string, unknown>, prefix: string )
 {
-    if( typeof value !== 'object' ||
-        (
-            isObjectId( value ) ||
-            ( value instanceof Date ) ||
-            ( value instanceof RegExp ) ||
-            ( value === null )
-        ))
+    if(
+        typeof value !== 'object' ||
+        value === null ||
+        value instanceof Date ||
+        value instanceof RegExp ||
+        isObjectId( value )
+    )
     {
         result[prefix] = value;
     }
-    else if( Array.isArray( value ) )
+    else if( Array.isArray( value ))
     {
         for( let i = 0; i < value.length; i++ )
         {
@@ -180,9 +243,12 @@ function objectFlattenRecursive( value: any, result: Record<string, unknown>, pr
     }
     else
     {
-        for( const [ key, val ] of Object.entries( value ) )
+        for( const key in value )
         {
-            objectFlattenRecursive( val, result, prefix ? `${prefix}.${key}` : key );
+            if( Object.prototype.hasOwnProperty.call( value, key ))
+            {
+                objectFlattenRecursive( value[key], result, prefix ? `${prefix}.${key}` : key );
+            }
         }
     }
 }
@@ -191,9 +257,12 @@ export function objectFlatten( obj: Record<string, unknown> ): Record<string, un
 {
     const result: Record<string, unknown> = {};
 
-    for( const [ key, value ] of Object.entries( obj ) )
+    for( const key in obj )
     {
-        objectFlattenRecursive( value, result, key );
+        if( Object.prototype.hasOwnProperty.call( obj, key ))
+        {
+            objectFlattenRecursive( obj[key], result, key );
+        }
     }
 
     return result;

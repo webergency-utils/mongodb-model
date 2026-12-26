@@ -7,20 +7,21 @@ export function createDefaultConverters<DBE extends Document>(
 ): Pick<AbstractModelConverters<DBE>, 'dto' | 'dbe'>
 {
     return {
-        dto:
+        dto :
         {
-            converter: ( dbe: DBE ) =>
+            converter : ( dbe: DBE ) =>
             {
-                if( '_id' in dbe && ( dbe as { _id?: unknown })._id !== undefined )
+                if(( dbe as { _id? : unknown })._id !== undefined )
                 {
-                    const { _id, ...rest } = dbe as DBE & { _id: unknown };
+                    const { _id, ...rest } = dbe as DBE & { _id : unknown };
+                    ( rest as Record<string, unknown> ).id = ctx.dtoID( _id );
 
-                    return { ...rest, id: ctx.dtoID( _id ) };
+                    return rest;
                 }
 
                 const copy = { ...( dbe as Record<string, unknown> ) };
 
-                if( 'id' in copy && copy.id !== undefined )
+                if( copy.id !== undefined )
                 {
                     copy.id = ctx.dtoID( copy.id );
                 }
@@ -28,9 +29,9 @@ export function createDefaultConverters<DBE extends Document>(
                 return copy;
             }
         },
-        dbe:
+        dbe :
         {
-            converter: ( dbe: DBE ) => dbe
+            converter : ( dbe: DBE ) => dbe
         }
     };
 }

@@ -1,86 +1,127 @@
 import { Collection, Document } from 'mongodb';
-import { compileConverters } from './converter-recipes.js';
-import { bindInstanceDtoID, createDtoIDRef } from './dto-id-bind.js';
+import { bindInstanceDtoID, buildDefinedModelExtensions, createDtoIDRef } from './dto-id-bind.js';
 import { AbstractModel } from './model.js';
 import { AbstractModels } from './models.js';
-import { ModelExtensions, MongoRootDocument } from './types/external.js';
-import { ConverterRecipeMap, DefineModelConfig, InferredModelExtensions } from './types/definition.js';
-
-function buildExtensions<DBE extends MongoRootDocument>(
-    config: DefineModelConfig<DBE, any, any, any>,
-    dtoID: ( id: unknown ) => string
-): ModelExtensions<DBE, any, any>
+import { ModelSchemaInput, MongoRootDocument } from './types/external.js';
+import
 {
-    return {
-        cache               : config.cache,
-        converters          : compileConverters( config.converters, { dtoID }),
-        smartFilters        : config.smartFilters,
-        computedProperties  : config.computedProperties,
-        access              : config.access,
-        optimizer           : config.optimizer,
-        observability       : config.observability,
-        validate            : config.validate,
-        indexes             : config.indexes,
-        timestamps          : config.timestamps,
-        softDelete          : config.softDelete,
-        versioning          : config.versioning,
-        relations           : config.relations,
-        hooks               : config.hooks,
-        id                  : config.id,
-        queryDefaults       : config.queryDefaults,
-        collation           : config.collation,
-        maxTimeMS           : config.maxTimeMS,
-        retry               : config.retry,
-        audit               : config.audit
-    };
+    ConverterRecipeMap,
+    DefineModelConfig,
+    DefineSchemaModelConfig,
+    InferModelDefaultDTO,
+    InferRootDBEFromSchema,
+    InferredModelExtensions
 }
+    from './types/definition.js';
 
+export function defineModel
+<
+    Schema extends ModelSchemaInput<any>,
+    SmartFilters = never,
+    ComputedProperties = never,
+    const Recipes extends ConverterRecipeMap<InferRootDBEFromSchema<Schema>> | undefined = undefined
+>(
+    models: AbstractModels,
+    collection: Collection<any>,
+    config: DefineSchemaModelConfig<Schema, SmartFilters, ComputedProperties, Recipes>
+): AbstractModel<
+    InferRootDBEFromSchema<Schema>,
+    InferModelDefaultDTO<InferRootDBEFromSchema<Schema>, Recipes>,
+    InferredModelExtensions<InferRootDBEFromSchema<Schema>, InferModelDefaultDTO<InferRootDBEFromSchema<Schema>, Recipes>, SmartFilters, ComputedProperties, Recipes>
+>;
 export function defineModel
 <
     DBE extends MongoRootDocument,
     DTO extends Document = Document,
     SmartFilters = never,
     ComputedProperties = never,
-    Recipes extends ConverterRecipeMap<DBE> | undefined = ConverterRecipeMap<DBE> | undefined
+    const Recipes extends ConverterRecipeMap<DBE> | undefined = ConverterRecipeMap<DBE> | undefined
 >(
     models: AbstractModels,
     collection: Collection<DBE>,
-    config: DefineModelConfig<DBE, SmartFilters, ComputedProperties, Recipes> = {} as any
-): AbstractModel<DBE, DTO, InferredModelExtensions<DBE, DTO, SmartFilters, ComputedProperties, Recipes>>
+    config?: DefineModelConfig<DBE, SmartFilters, ComputedProperties, Recipes>
+): AbstractModel<DBE, DTO, InferredModelExtensions<DBE, DTO, SmartFilters, ComputedProperties, Recipes>>;
+export function defineModel(
+    models: AbstractModels,
+    collection: Collection<any>,
+    config: DefineModelConfig<any, any, any, any> = {} as any
+): AbstractModel<any, any, any>
 {
-    const DefinedRootModel = Model<DBE, DTO, SmartFilters, ComputedProperties, Recipes>( config );
+    const DefinedRootModel = Model<any, any, any, any, any>( config );
 
     return new DefinedRootModel( models, collection );
 }
 
 export function Model
 <
+    Schema extends ModelSchemaInput<any>,
+    SmartFilters = never,
+    ComputedProperties = never,
+    const Recipes extends ConverterRecipeMap<InferRootDBEFromSchema<Schema>> | undefined = undefined
+>(
+    config: DefineSchemaModelConfig<Schema, SmartFilters, ComputedProperties, Recipes>
+): new ( models: AbstractModels, collection: Collection<any> ) => AbstractModel<
+    InferRootDBEFromSchema<Schema>,
+    InferModelDefaultDTO<InferRootDBEFromSchema<Schema>, Recipes>,
+    InferredModelExtensions<InferRootDBEFromSchema<Schema>, InferModelDefaultDTO<InferRootDBEFromSchema<Schema>, Recipes>, SmartFilters, ComputedProperties, Recipes>
+>;
+export function Model
+<
     DBE extends MongoRootDocument,
     DTO extends Document = Document,
     SmartFilters = never,
     ComputedProperties = never,
-    Recipes extends ConverterRecipeMap<DBE> | undefined = ConverterRecipeMap<DBE> | undefined
+    const Recipes extends ConverterRecipeMap<DBE> | undefined = ConverterRecipeMap<DBE> | undefined
 >(
-    config: DefineModelConfig<DBE, SmartFilters, ComputedProperties, Recipes> = {} as any
-): new ( models: AbstractModels, collection: Collection<DBE> ) => AbstractModel<DBE, DTO, InferredModelExtensions<DBE, DTO, SmartFilters, ComputedProperties, Recipes>>
+    config?: DefineModelConfig<DBE, SmartFilters, ComputedProperties, Recipes>
+): new ( models: AbstractModels, collection: Collection<DBE> ) => AbstractModel<DBE, DTO, InferredModelExtensions<DBE, DTO, SmartFilters, ComputedProperties, Recipes>>;
+export function Model(
+    config: DefineModelConfig<any, any, any, any> = {} as any
+): new ( models: AbstractModels, collection: Collection<any> ) => AbstractModel<any, any, any>
 {
     const dtoIDOverride = config.dtoID;
     const dbeIDOverride = config.dbeID;
 
-    return class ModelBase extends AbstractModel<DBE, DTO, InferredModelExtensions<DBE, DTO, SmartFilters, ComputedProperties, Recipes>>
+    const GeneratedModel = class ModelBase extends AbstractModel<any, any, any>
     {
-        constructor( models: AbstractModels, collection: Collection<DBE> )
+        constructor( models: AbstractModels, collection: Collection<any> )
         {
             const dtoIDRef = createDtoIDRef( dtoIDOverride );
-            const extensions = buildExtensions( config, ( id ) => dtoIDRef.current( id )) as unknown as InferredModelExtensions<DBE, DTO, SmartFilters, ComputedProperties, Recipes>;
+            const extensions = buildDefinedModelExtensions( config, ( id ) => dtoIDRef.current( id ));
 
             super( models, collection, extensions );
-            bindInstanceDtoID( dtoIDRef, this, dtoIDOverride );
+            bindInstanceDtoID( dtoIDRef, this, dtoIDOverride, AbstractModel.prototype.dtoID );
 
-            if( dtoIDOverride ){ this.dtoID = dtoIDOverride as any }
-            if( dbeIDOverride ){ this.dbeID = dbeIDOverride as any }
+            if( dtoIDOverride )
+            {
+                this.dtoID = dtoIDOverride as any;
+            }
+
+            if( dbeIDOverride )
+            {
+                this.dbeID = dbeIDOverride as any;
+            }
         }
     };
+
+    if( config.name )
+    {
+        Object.defineProperty( GeneratedModel, 'name', { value : config.name, configurable : true });
+    }
+
+    return GeneratedModel;
 }
 
-export type { DefineModelConfig, RootModelDefinition, ConverterRecipe, ConverterRecipeMap, InferredModelExtensions } from './types/definition.js';
+export type
+    {
+    ConverterRecipe,
+    ConverterRecipeMap,
+    DefineModelConfig,
+    DefineSchemaModelConfig,
+    InferAutoDTO,
+    InferModelDefaultDTO,
+    InferRootDBEFromSchema,
+    InferredModelExtensions,
+    RootModelDefinition
+}
+    from './types/definition.js';

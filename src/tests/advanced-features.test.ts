@@ -2193,9 +2193,9 @@ describe( 'Advanced Next-Gen Features', () =>
             expect( computeAuditDiff({ _id: oidA }, { _id: new ObjectId( String( oidA )) }) ).toBeUndefined();
 
             const directDiff = computeAuditDiff(
-                { _id: '1', title: 'Old', tags: [ 'a' ], secret: 's1' },
-                { _id: '1', title: 'New', tags: [ 'a', 'b' ], secret: 's2' },
-                new Set([ 'secret' ])
+                { _id: '1', title: 'Old', tags: [ 'a' ], secret: 's1', apiKey: 'k1' },
+                { _id: '1', title: 'New', tags: [ 'a', 'b' ], secret: 's2', apiKey: 'k2' },
+                new Set([ 'secret', 'apiKey' ])
             );
             expect( directDiff ).toEqual({
                 title   : { before: 'Old', after: 'New' },

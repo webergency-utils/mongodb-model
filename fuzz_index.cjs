@@ -17,10 +17,7 @@ const
     resolveObservabilityOptions,
     isOperationObserved,
     resolveObservabilityContext,
-    dispatchObservabilityEvent
-} = require( './dist/index.js' );
-const
-{
+    dispatchObservabilityEvent,
     addPrefixToFilter,
     addPrefixToPipeline,
     addPrefixToUpdate,
@@ -31,13 +28,31 @@ const
     projectionToProject,
     projectionToReplace,
     resolveBSONObject,
-    toUpdateOperations
-} = require( './dist/helpers/mongo.js' );
-const
-{
+    toUpdateOperations,
     normalizeExistsOptions,
-    normalizeFindMatch
-} = require( './dist/operations.js' );
+    normalizeFindMatch,
+    getCursor,
+    generateCursorCondition,
+    mergeSortIntoInclusionProjection,
+    normalizeMongoJsonSchema,
+    InMemoryExternalCacheStore,
+    createFieldCipher,
+    encryptDocumentFields,
+    decryptDocumentFields,
+    encryptUpdateFields,
+    buildAtlasSearchStages,
+    buildVectorSearchStages,
+    buildFacetStage,
+    buildGroupByStages
+} = require( './dist/index.cjs' );
+
+const fuzzCipher = createFieldCipher(
+{
+    key           : Buffer.alloc( 32, 7 ),
+    keyId         : 'v2',
+    previousKeys  : { v1: Buffer.alloc( 32, 3 ) },
+    blindIndexKey : Buffer.alloc( 32, 11 )
+});
 
 function createFuzzedInput( provider, depth = 0, maxDepth = 3 )
 {
@@ -154,9 +169,41 @@ module.exports.fuzz = function( data )
         });
         emitter.off( 'mutation', handler );
 
-        const cache = new ModelCache({ maxSize: 8, ttl: 1000 });
-        cache.set( 'k', obj );
+        const extStore = new InMemoryExternalCacheStore();
+        const cache = new ModelCache({ maxSize: 8, ttl: 1000, namespace: 'fuzz', store: extStore });
+        cache.set( 'k', obj, [ '1' ]);
         cache.get( 'k' );
+        cache.setMany([{ key : 'k2', value : obj, ids : [ '2' ] }]);
+        cache.getMany([ 'k', 'k2', 'missing' ]);
+        cache.invalidateIds([ '1' ]);
+        cache.clearLocal();
+
+        const encryptedText = fuzzCipher.encrypt( provider.consumeString( 24 ), 'users.ssn' );
+        fuzzCipher.decrypt( encryptedText, 'users.ssn' );
+        fuzzCipher.blindIndex( provider.consumeString( 16 ));
+        const encDoc = encryptDocumentFields({ secret: provider.consumeString( 12 ), plain: 'ok' }, fuzzCipher, [ 'secret' ]);
+        decryptDocumentFields( encDoc, fuzzCipher, [ 'secret' ]);
+        encryptUpdateFields({ $set: { secret: provider.consumeString( 12 ) } }, fuzzCipher, [ 'secret' ]);
+
+        const qText = provider.consumeString( 12 ) || 'query';
+        buildAtlasSearchStages({ text: { query: qText, path: 'name' }, includeScore: provider.consumeBoolean(), includeHighlights: provider.consumeBoolean() });
+        buildVectorSearchStages({ index: 'vec_idx', path: 'embedding', queryVector: [ 0.1, 0.2, 0.3 ], limit: 5, exact: provider.consumeBoolean() });
+        buildFacetStage({
+            byStatus : { sortByCount: 'status', limit: 5 },
+            total    : { count: true }
+        });
+        buildGroupByStages({
+            by    : [ 'status' ],
+            count : true,
+            sum   : { totalScore: 'score' },
+            limit : 10
+        });
+
+        mergeSortIntoInclusionProjection( obj, { createdAt : -1, _id : 1 });
+        normalizeMongoJsonSchema( obj );
+        const signedCursor = getCursor({ _id : 'id1', score : provider.consumeBoolean() ? 10 : null }, { score : -1, _id : 1 }, { secret : 'fuzz-secret' });
+        generateCursorCondition( `next:${signedCursor}`, { score : -1, _id : 1 }, { secret : 'fuzz-secret', nullSafe : provider.consumeBoolean() });
+        generateCursorCondition( provider.consumeString( 32 ), { _id : 1 }, provider.consumeBoolean() ? { secret : 'fuzz-secret' } : undefined );
 
         const access = new AccessControl(
         {
@@ -169,16 +216,16 @@ module.exports.fuzz = function( data )
             invokeFilter    : async() => ({})
         });
 
-        void access.resolve({ operation: 'read', method: 'list' });
+        access.resolve({ operation: 'read', method: 'list', access: provider.consumeBoolean() ? false : undefined }).catch(() => {});
 
         const builder = new PipelineBuilder();
 
-        void builder.pipeline(
+        builder.pipeline(
         {
             filter  : obj,
             sort    : { _id: 1 },
             limit   : provider.consumeIntegralInRange( 1, 20 )
-        });
+        }).catch(() => {});
     }
     catch( e )
     {

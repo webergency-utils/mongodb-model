@@ -28,61 +28,61 @@ export type ObservabilityOperationCategory = 'query' | 'mutation' | 'create' | '
 
 export type ObservabilityOperationFilter = ObservabilityOperationCategory | ModelQueryOperation | ModelMutationOperation;
 
-export type ObservabilityContextResolver = string[] | ( () => Record<string, unknown> | undefined );
+export type ObservabilityContextResolver = string[] | (() => Record<string, unknown> | undefined );
 
 export type ModelQueryContext =
-{
-    ids?                : unknown[]
-    parentID?           : unknown
-    filter?             : Document
-    smartFilter?        : Record<string, unknown>
-    computedProperties? : string[]
-    sort?               : Record<string, 1 | -1>
-    limit?              : number
-    skip?               : number
-    cursor?             : string
-    access?             : string | boolean | Document
-};
+    {
+        ids?                : unknown[]
+        parentID?           : unknown
+        filter?             : Document
+        smartFilter?        : Record<string, unknown>
+        computedProperties? : string[]
+        sort?               : Record<string, 1 | -1>
+        limit?              : number
+        skip?               : number
+        cursor?             : string
+        access?             : string | boolean | Document
+    };
 
 export type ModelQueryEvent =
-{
-    collection          : string
-    model?              : string
-    pipeline            : Document[]
-    duration            : number
-    converterDuration?  : number
-    resultCount?        : number
-    conversion?         : string
-    operation           : ModelQueryOperation
-    internal?           : boolean
-    parentOperation?    : ModelMutationOperation
-    query?              : ModelQueryContext
-    context?            : Record<string, unknown>
-    traceID?            : string
-};
+    {
+        collection         : string
+        model?             : string
+        pipeline           : Document[]
+        duration           : number
+        converterDuration? : number
+        resultCount?       : number
+        conversion?        : string
+        operation          : ModelQueryOperation
+        internal?          : boolean
+        parentOperation?   : ModelMutationOperation
+        query?             : ModelQueryContext
+        context?           : Record<string, unknown>
+        traceID?           : string
+    };
 
 export type ModelMutationEvent =
-{
-    collection          : string
-    model?              : string
-    operation           : ModelMutationOperation
-    duration            : number
-    converterDuration?  : number
-    matchedCount?       : number
-    modifiedCount?      : number
-    deletedCount?       : number
-    insertedCount?      : number
-    upsertedCount?      : number
-    ids?                : unknown[]
-    parentID?           : unknown
-    filter?             : Document
-    smartFilter?        : Record<string, unknown>
-    update?             : Document
-    documentBefore?     : Document
-    documentAfter?      : Document
-    context?            : Record<string, unknown>
-    traceID?            : string
-};
+    {
+        collection         : string
+        model?             : string
+        operation          : ModelMutationOperation
+        duration           : number
+        converterDuration? : number
+        matchedCount?      : number
+        modifiedCount?     : number
+        deletedCount?      : number
+        insertedCount?     : number
+        upsertedCount?     : number
+        ids?               : unknown[]
+        parentID?          : unknown
+        filter?            : Document
+        smartFilter?       : Record<string, unknown>
+        update?            : Document
+        documentBefore?    : Document
+        documentAfter?     : Document
+        context?           : Record<string, unknown>
+        traceID?           : string
+    };
 
 export type ModelSlowQueryEvent = ( ModelQueryEvent | ModelMutationEvent ) &
 {
@@ -90,80 +90,80 @@ export type ModelSlowQueryEvent = ( ModelQueryEvent | ModelMutationEvent ) &
 };
 
 export type ModelCacheEvent =
-{
-    collection  : string
-    model?      : string
-    operation   : 'hit' | 'miss' | 'set' | 'invalidate'
-    key?        : string
-    keys?       : string[]
-    ids?        : unknown[]
-    conversion? : string
-    context?    : Record<string, unknown>
-    traceID?    : string
-};
+    {
+        collection  : string
+        model?      : string
+        operation   : 'hit' | 'miss' | 'set' | 'invalidate'
+        key?        : string
+        keys?       : string[]
+        ids?        : unknown[]
+        conversion? : string
+        context?    : Record<string, unknown>
+        traceID?    : string
+    };
 
 export type ModelErrorEvent =
-{
-    collection      : string
-    model?          : string
-    error           : Error
-    operation?      : string
-    duration?       : number
-    query?          : ModelQueryContext
-    filter?         : Document
-    smartFilter?    : Record<string, unknown>
-    parentID?       : unknown
-    context?        : Record<string, unknown>
-    traceID?        : string
-};
+    {
+        collection   : string
+        model?       : string
+        error        : Error
+        operation?   : string
+        duration?    : number
+        query?       : ModelQueryContext
+        filter?      : Document
+        smartFilter? : Record<string, unknown>
+        parentID?    : unknown
+        context?     : Record<string, unknown>
+        traceID?     : string
+    };
 
 export type ModelEventsMap =
-{
-    query       : ModelQueryEvent
-    mutation    : ModelMutationEvent
-    slowQuery   : ModelSlowQueryEvent
-    cache       : ModelCacheEvent
-    error       : ModelErrorEvent
-};
+    {
+        query     : ModelQueryEvent
+        mutation  : ModelMutationEvent
+        slowQuery : ModelSlowQueryEvent
+        cache     : ModelCacheEvent
+        error     : ModelErrorEvent
+    };
 
 export type ModelEventName = keyof ModelEventsMap;
-export type ModelEventHandler<E extends ModelEventName> = ( payload: ModelEventsMap[E] ) => void;
+export type ModelEventHandler<E extends ModelEventName> = ( payload: ModelEventsMap[E]) => void;
 
 export type ObservabilityLogger =
     | {
-        debug?  : ( message: string, meta?: Record<string, unknown> ) => void
-        info?   : ( message: string, meta?: Record<string, unknown> ) => void
-        warn?   : ( message: string, meta?: Record<string, unknown> ) => void
-        error?  : ( message: string, meta?: Record<string, unknown> ) => void
+        debug? : ( message: string, meta?: Record<string, unknown> ) => void
+        info?  : ( message: string, meta?: Record<string, unknown> ) => void
+        warn?  : ( message: string, meta?: Record<string, unknown> ) => void
+        error? : ( message: string, meta?: Record<string, unknown> ) => void
     }
-    | (( event: ModelEventsMap[ModelEventName] & { type: ModelEventName }) => void );
+    | (( event: ModelEventsMap[ModelEventName] & { type : ModelEventName }) => void );
 
 export type ResolvedOperationFilter =
-{
-    queryOps    : Set<ModelQueryOperation>
-    mutationOps : Set<ModelMutationOperation>
-    cache       : boolean
-    error       : boolean
-    slowQuery   : boolean
-    internal    : boolean | 'inherit'
-};
+    {
+        queryOps    : Set<ModelQueryOperation>
+        mutationOps : Set<ModelMutationOperation>
+        cache       : boolean
+        error       : boolean
+        slowQuery   : boolean
+        internal    : boolean | 'inherit'
+    };
 
 export type ObservabilityOptions =
-{
-    enabled?                        : boolean
-    slowQueryMs?                    : number
-    operations?                     : ObservabilityOperationFilter[] | Partial<Record<ObservabilityOperationFilter, boolean>>
-    context?                        : ObservabilityContextResolver
-    redactFields?                   : string[] | boolean
-    redactReplacement?              : string
-    logger?                         : ObservabilityLogger
-    onQuery?                        : ( event: ModelQueryEvent ) => void
-    onMutation?                     : ( event: ModelMutationEvent ) => void
-    onSlowQuery?                    : ( event: ModelSlowQueryEvent ) => void
-    onCache?                        : ( event: ModelCacheEvent ) => void
-    onError?                        : ( event: ModelErrorEvent ) => void
-    [RESOLVED_OPERATION_FILTER]?    : ResolvedOperationFilter
-};
+    {
+        enabled?                     : boolean
+        slowQueryMs?                 : number
+        operations?                  : ObservabilityOperationFilter[] | Partial<Record<ObservabilityOperationFilter, boolean>>
+        context?                     : ObservabilityContextResolver
+        redactFields?                : string[] | boolean
+        redactReplacement?           : string
+        logger?                      : ObservabilityLogger
+        onQuery?                     : ( event: ModelQueryEvent ) => void
+        onMutation?                  : ( event: ModelMutationEvent ) => void
+        onSlowQuery?                 : ( event: ModelSlowQueryEvent ) => void
+        onCache?                     : ( event: ModelCacheEvent ) => void
+        onError?                     : ( event: ModelErrorEvent ) => void
+        [RESOLVED_OPERATION_FILTER]? : ResolvedOperationFilter
+    };
 
 export type ObservabilityConfig = boolean | ObservabilityOptions;
 
@@ -183,17 +183,11 @@ export const DEFAULT_REDACT_FIELDS: readonly string[] =
 
 export function resolveRedactFieldsSet( redactFields?: string[] | boolean ): Set<string> | undefined
 {
-    if( !redactFields )
-    {
-        return undefined;
-    }
+    if( !redactFields ){ return undefined }
 
     const list = redactFields === true ? DEFAULT_REDACT_FIELDS : redactFields;
 
-    if( list.length === 0 )
-    {
-        return undefined;
-    }
+    if( list.length === 0 ){ return undefined }
 
     const set = new Set<string>();
 
@@ -208,29 +202,42 @@ export function resolveRedactFieldsSet( redactFields?: string[] | boolean ): Set
 
 export function redactSensitiveData<T>(
     value: T,
-    fields: ReadonlySet<string> | undefined,
-    replacement: string = '[REDACTED]'
+    fields: ReadonlySet<string> | ReadonlyArray<string> | undefined,
+    replacement: string = '[REDACTED]',
+    seen?: WeakMap<object, unknown>
 ): T
 {
-    if( !fields || fields.size === 0 || value === null || value === undefined || typeof value !== 'object' )
+    const fieldSet: ReadonlySet<string> | undefined = Array.isArray( fields )
+        ? resolveRedactFieldsSet( fields as string[])
+        : ( fields as ReadonlySet<string> | undefined );
+
+    if( !fieldSet || fieldSet.size === 0 || value === null || value === undefined || typeof value !== 'object' )
     {
         return value;
     }
 
-    if( value instanceof Date || value instanceof RegExp || Buffer.isBuffer( value ) || ( value as any )._bsontype )
+    if( value instanceof Date || value instanceof RegExp || Buffer.isBuffer( value ) || ArrayBuffer.isView( value ) || ( value as any )._bsontype )
     {
         return value;
     }
 
-    if( Array.isArray( value ) )
+    const visited = seen ?? new WeakMap<object, unknown>();
+
+    if( visited.has( value as object ))
+    {
+        return visited.get( value as object ) as T;
+    }
+
+    if( Array.isArray( value ))
     {
         let mutated = false;
         const copy = new Array( value.length );
+        visited.set( value, copy );
 
         for( let i = 0; i < value.length; i++ )
         {
             const item = value[i];
-            const next = redactSensitiveData( item, fields, replacement );
+            const next = redactSensitiveData( item, fieldSet, replacement, visited );
 
             if( next !== item )
             {
@@ -240,24 +247,30 @@ export function redactSensitiveData<T>(
             copy[i] = next;
         }
 
+        if( !mutated )
+        {
+            visited.set( value, value );
+        }
+
         return ( mutated ? copy : value ) as unknown as T;
     }
 
     let mutated = false;
     const out: Record<string, unknown> = {};
+    visited.set( value as object, out );
 
-    for( const [ key, propVal ] of Object.entries( value as Record<string, unknown> ) )
+    for( const [ key, propVal ] of Object.entries( value as Record<string, unknown> ))
     {
         const leafKey = key.includes( '.' ) ? key.slice( key.lastIndexOf( '.' ) + 1 ) : key;
 
-        if( fields.has( key ) || fields.has( key.toLowerCase()) || fields.has( leafKey ) || fields.has( leafKey.toLowerCase()) )
+        if( fieldSet.has( key ) || fieldSet.has( key.toLowerCase()) || fieldSet.has( leafKey ) || fieldSet.has( leafKey.toLowerCase()))
         {
             out[key] = replacement;
             mutated = true;
         }
         else
         {
-            const next = redactSensitiveData( propVal, fields, replacement );
+            const next = redactSensitiveData( propVal, fieldSet, replacement, visited );
 
             if( next !== propVal )
             {
@@ -266,6 +279,11 @@ export function redactSensitiveData<T>(
 
             out[key] = next;
         }
+    }
+
+    if( !mutated )
+    {
+        visited.set( value as object, value );
     }
 
     return ( mutated ? out : value ) as unknown as T;
@@ -304,7 +322,7 @@ function applyFilterToken(
     enable: boolean
 ): void
 {
-    const mutateSet = <T>( set: Set<T>, items: T[] ) =>
+    const mutateSet = <T>( set: Set<T>, items: T[]) =>
     {
         for( const item of items )
         {
@@ -349,13 +367,13 @@ function applyFilterToken(
     {
         state.internal = enable;
     }
-    else if( QUERY_OP_SET.has( token ) )
+    else if( QUERY_OP_SET.has( token ))
     {
-        mutateSet( state.queryOps, [ token as ModelQueryOperation ] );
+        mutateSet( state.queryOps, [ token as ModelQueryOperation ]);
     }
-    else if( MUTATION_OP_SET.has( token ) )
+    else if( MUTATION_OP_SET.has( token ))
     {
-        mutateSet( state.mutationOps, [ token as ModelMutationOperation ] );
+        mutateSet( state.mutationOps, [ token as ModelMutationOperation ]);
     }
 }
 
@@ -363,10 +381,7 @@ export function compileOperationFilter(
     operations?: ObservabilityOperationFilter[] | Partial<Record<ObservabilityOperationFilter, boolean>>
 ): ResolvedOperationFilter | undefined
 {
-    if( operations === undefined )
-    {
-        return undefined;
-    }
+    if( operations === undefined ){ return undefined }
 
     const state: ResolvedOperationFilter =
     {
@@ -378,7 +393,7 @@ export function compileOperationFilter(
         internal    : 'inherit'
     };
 
-    if( Array.isArray( operations ) )
+    if( Array.isArray( operations ))
     {
         for( const token of operations )
         {
@@ -393,7 +408,7 @@ export function compileOperationFilter(
 
     for( const [ token, enabled ] of entries )
     {
-        if( enabled === true && ( token === 'query' || token === 'mutation' || token === 'create' || token === 'update' || token === 'delete' || QUERY_OP_SET.has( token ) || MUTATION_OP_SET.has( token ) ) )
+        if( enabled === true && ( token === 'query' || token === 'mutation' || token === 'create' || token === 'update' || token === 'delete' || QUERY_OP_SET.has( token ) || MUTATION_OP_SET.has( token )))
         {
             hasPositiveQueryOrMutation = true;
             break;
@@ -403,22 +418,27 @@ export function compileOperationFilter(
     if( !hasPositiveQueryOrMutation )
     {
         for( const op of ALL_QUERY_OPS ){ state.queryOps.add( op ) }
+
         for( const op of ALL_MUTATION_OPS ){ state.mutationOps.add( op ) }
     }
 
+    const isCategoryToken = ( t: string ): boolean =>
+        t === 'query' || t === 'mutation' || t === 'create' || t === 'update' || t === 'delete' || t === 'internal';
+
+    // Apply broad category tokens first, then specific operation overrides
     for( const [ token, enabled ] of entries )
     {
-        if( enabled === true )
+        if( isCategoryToken( token ))
         {
-            applyFilterToken( state, token, true );
+            applyFilterToken( state, token, Boolean( enabled ));
         }
     }
 
     for( const [ token, enabled ] of entries )
     {
-        if( enabled === false )
+        if( !isCategoryToken( token ) && enabled !== undefined )
         {
-            applyFilterToken( state, token, false );
+            applyFilterToken( state, token, Boolean( enabled ));
         }
     }
 
@@ -430,12 +450,12 @@ function attachCompiledFilter( target: ObservabilityOptions, filter: ResolvedOpe
     if( filter )
     {
         Object.defineProperty( target, RESOLVED_OPERATION_FILTER,
-        {
-            value        : filter,
-            enumerable   : false,
-            writable     : false,
-            configurable : true
-        });
+            {
+                value        : filter,
+                enumerable   : false,
+                writable     : false,
+                configurable : true
+            });
     }
 
     return target;
@@ -443,32 +463,23 @@ function attachCompiledFilter( target: ObservabilityOptions, filter: ResolvedOpe
 
 export function resolveObservabilityOptions( config?: ObservabilityConfig, parentOptions?: ObservabilityOptions ): ObservabilityOptions | undefined
 {
-    if( config === false )
-    {
-        return undefined;
-    }
+    if( config === false ){ return undefined }
 
-    if( config === undefined )
-    {
-        return parentOptions;
-    }
+    if( config === undefined ){ return parentOptions }
 
     if( config === true )
     {
         const filter = parentOptions?.[RESOLVED_OPERATION_FILTER] ?? compileOperationFilter( parentOptions?.operations );
 
-        return attachCompiledFilter({ ...parentOptions, enabled: true }, filter );
+        return attachCompiledFilter({ ...parentOptions, enabled : true }, filter );
     }
 
-    if( config.enabled === false )
-    {
-        return undefined;
-    }
+    if( config.enabled === false ){ return undefined }
 
-    const merged: ObservabilityOptions = { ...parentOptions, ...config, enabled: config.enabled ?? true };
+    const merged: ObservabilityOptions = { ...parentOptions, ...config, enabled : config.enabled ?? true };
     const filter = config.operations !== undefined
         ? compileOperationFilter( config.operations )
-        : ( parentOptions?.[RESOLVED_OPERATION_FILTER] ?? compileOperationFilter( merged.operations ) );
+        : ( parentOptions?.[RESOLVED_OPERATION_FILTER] ?? compileOperationFilter( merged.operations ));
 
     return attachCompiledFilter( merged, filter );
 }
@@ -477,21 +488,19 @@ export function isOperationObserved(
     options: ObservabilityOptions | undefined,
     event: ModelEventName,
     operation?: string,
-    extra?: { internal?: boolean, parentOperation?: ModelMutationOperation }
+    extra?: { internal? : boolean, parentOperation? : ModelMutationOperation }
 ): boolean
 {
     const filter = options?.[RESOLVED_OPERATION_FILTER];
 
-    if( !filter )
-    {
-        return true;
-    }
+    if( !filter ){ return true }
 
     if( event === 'query' )
     {
         if( extra?.internal )
         {
             if( filter.internal === false ){ return false }
+
             if( filter.internal === true ){ return true }
 
             return extra.parentOperation
@@ -507,20 +516,11 @@ export function isOperationObserved(
         return operation ? filter.mutationOps.has( operation as ModelMutationOperation ) : filter.mutationOps.size > 0;
     }
 
-    if( event === 'cache' )
-    {
-        return filter.cache;
-    }
+    if( event === 'cache' ){ return filter.cache }
 
-    if( event === 'error' )
-    {
-        return filter.error;
-    }
+    if( event === 'error' ){ return filter.error }
 
-    if( event === 'slowQuery' )
-    {
-        return filter.slowQuery;
-    }
+    if( event === 'slowQuery' ){ return filter.slowQuery }
 
     return true;
 }
@@ -532,10 +532,7 @@ export function isSlowQueryObserved( options: ObservabilityOptions | undefined, 
         return false;
     }
 
-    if( duration < options.slowQueryMs )
-    {
-        return false;
-    }
+    if( duration < options.slowQueryMs ){ return false }
 
     const filter = options[RESOLVED_OPERATION_FILTER];
 
@@ -554,7 +551,7 @@ export function resolveObservabilityContext(
 {
     let merged: Record<string, unknown> | undefined;
 
-    if( Array.isArray( optionsContext ) )
+    if( Array.isArray( optionsContext ))
     {
         for( const key of optionsContext )
         {
@@ -573,7 +570,7 @@ export function resolveObservabilityContext(
         {
             const resolved = optionsContext();
 
-            if( isPlainRecord( resolved ) )
+            if( isPlainRecord( resolved ))
             {
                 merged = Object.assign( merged ?? {}, resolved );
             }
@@ -586,12 +583,12 @@ export function resolveObservabilityContext(
 
     const scopedContext = flowGet( 'context' );
 
-    if( isPlainRecord( scopedContext ) )
+    if( isPlainRecord( scopedContext ))
     {
         merged = Object.assign( merged ?? {}, scopedContext );
     }
 
-    if( isPlainRecord( payloadContext ) )
+    if( isPlainRecord( payloadContext ))
     {
         merged = Object.assign( merged ?? {}, payloadContext );
     }
@@ -602,6 +599,7 @@ export function resolveObservabilityContext(
 export class ModelEventEmitter
 {
     #listeners = new Map<ModelEventName, Set<ModelEventHandler<any>>>();
+    #totalListeners = 0;
 
     on<E extends ModelEventName>( event: E, handler: ModelEventHandler<E> ): () => void
     {
@@ -613,32 +611,31 @@ export class ModelEventEmitter
             this.#listeners.set( event, set );
         }
 
-        set.add( handler );
+        if( !set.has( handler ))
+        {
+            set.add( handler );
+            this.#totalListeners++;
+        }
 
         return () => this.off( event, handler );
     }
 
     off<E extends ModelEventName>( event: E, handler: ModelEventHandler<E> ): void
     {
-        this.#listeners.get( event )?.delete( handler );
+        if( this.#listeners.get( event )?.delete( handler ))
+        {
+            this.#totalListeners--;
+        }
     }
 
     hasListeners( event?: ModelEventName ): boolean
     {
-        if( event !== undefined )
-        {
-            return ( this.#listeners.get( event )?.size ?? 0 ) > 0;
-        }
+        if( event !== undefined ){ return ( this.#listeners.get( event )?.size ?? 0 ) > 0 }
 
-        for( const set of this.#listeners.values() )
-        {
-            if( set.size > 0 ){ return true }
-        }
-
-        return false;
+        return this.#totalListeners > 0;
     }
 
-    emit<E extends ModelEventName>( event: E, payload: ModelEventsMap[E] ): void
+    emit<E extends ModelEventName>( event: E, payload: ModelEventsMap[E]): void
     {
         const set = this.#listeners.get( event );
 
@@ -677,29 +674,28 @@ export function dispatchObservabilityEvent<E extends ModelEventName>(
     payload: ModelEventsMap[E],
     localEmitter: ModelEventEmitter,
     models: {
-        [GET_OBSERVABILITY_OPTIONS]?: () => ObservabilityOptions | undefined
-        [EMIT_OBSERVABILITY_EVENT]?: <K extends ModelEventName>( ev: K, p: ModelEventsMap[K] ) => void
+        [GET_OBSERVABILITY_OPTIONS]? : () => ObservabilityOptions | undefined
+        [EMIT_OBSERVABILITY_EVENT]?  : <K extends ModelEventName>( ev: K, p: ModelEventsMap[K]) => void
     },
     options?: ObservabilityOptions
 ): void
 {
-    const operation = ( payload as { operation?: string } ).operation;
+    const operation = ( payload as { operation? : string }).operation;
     const extra = event === 'query'
-        ? { internal: ( payload as ModelQueryEvent ).internal, parentOperation: ( payload as ModelQueryEvent ).parentOperation }
+        ? { internal : ( payload as ModelQueryEvent ).internal, parentOperation : ( payload as ModelQueryEvent ).parentOperation }
         : undefined;
-    const duration = ( payload as { duration?: number } ).duration;
+    const duration = ( payload as { duration? : number }).duration;
     const isEnabled = options?.enabled !== false;
-    const activeOptions = isEnabled ? options : undefined;
     const modelsOptions = models[GET_OBSERVABILITY_OPTIONS]?.();
+    const activeOptions = isEnabled ? ( options ?? ( modelsOptions?.enabled !== false ? modelsOptions : undefined )) : undefined;
     const filterOptions = activeOptions ?? modelsOptions;
     const primaryObserved = isOperationObserved( filterOptions, event, operation, extra );
-    const slowOptions = ( activeOptions && activeOptions.slowQueryMs !== undefined ) ? activeOptions : modelsOptions;
+    const slowOptions = !isEnabled
+        ? undefined
+        : (( activeOptions && activeOptions.slowQueryMs !== undefined ) ? activeOptions : modelsOptions );
     const slowObserved = ( event === 'query' || event === 'mutation' ) && isSlowQueryObserved( slowOptions, duration );
 
-    if( !primaryObserved && !slowObserved )
-    {
-        return;
-    }
+    if( !primaryObserved && !slowObserved ){ return }
 
     const traceID = payload.traceID ?? ( flowGet( 'traceID' ) as string | undefined );
     const context = resolveObservabilityContext( filterOptions?.context, payload.context );
@@ -713,8 +709,8 @@ export function dispatchObservabilityEvent<E extends ModelEventName>(
         enriched =
         {
             ...payload,
-            ...( traceID !== undefined ? { traceID } : {} ),
-            ...( context !== undefined ? { context } : {} )
+            ...( traceID !== undefined ? { traceID } : {}),
+            ...( context !== undefined ? { context } : {})
         };
     }
 
@@ -722,14 +718,13 @@ export function dispatchObservabilityEvent<E extends ModelEventName>(
     {
         const cloned: Record<string, any> = { ...enriched };
 
-        if( cloned.pipeline !== undefined ){ cloned.pipeline = redactSensitiveData( cloned.pipeline, redactSet, redactReplacement ) }
-        if( cloned.filter !== undefined ){ cloned.filter = redactSensitiveData( cloned.filter, redactSet, redactReplacement ) }
-        if( cloned.smartFilter !== undefined ){ cloned.smartFilter = redactSensitiveData( cloned.smartFilter, redactSet, redactReplacement ) }
-        if( cloned.update !== undefined ){ cloned.update = redactSensitiveData( cloned.update, redactSet, redactReplacement ) }
-        if( cloned.query !== undefined ){ cloned.query = redactSensitiveData( cloned.query, redactSet, redactReplacement ) }
-        if( cloned.context !== undefined ){ cloned.context = redactSensitiveData( cloned.context, redactSet, redactReplacement ) }
-        if( cloned.documentBefore !== undefined ){ cloned.documentBefore = redactSensitiveData( cloned.documentBefore, redactSet, redactReplacement ) }
-        if( cloned.documentAfter !== undefined ){ cloned.documentAfter = redactSensitiveData( cloned.documentAfter, redactSet, redactReplacement ) }
+        for( const key of [ 'pipeline', 'filter', 'smartFilter', 'update', 'query', 'context', 'documentBefore', 'documentAfter' ])
+        {
+            if( cloned[key] !== undefined )
+            {
+                cloned[key] = redactSensitiveData( cloned[key], redactSet, redactReplacement );
+            }
+        }
 
         enriched = cloned as ModelEventsMap[E];
     }
@@ -750,7 +745,7 @@ export function dispatchObservabilityEvent<E extends ModelEventName>(
         {
             if( fnLogger )
             {
-                safeCall( fnLogger, { ...enriched, type: event } as ModelEventsMap[ModelEventName] & { type: ModelEventName } );
+                safeCall( fnLogger, { ...enriched, type : event } as ModelEventsMap[ModelEventName] & { type : ModelEventName });
             }
 
             if( event === 'query' )
@@ -758,28 +753,36 @@ export function dispatchObservabilityEvent<E extends ModelEventName>(
                 const queryEvent = enriched as ModelQueryEvent;
 
                 safeCall( activeOptions.onQuery, queryEvent );
-                objLogger?.info?.( `MongoDB query ${queryEvent.collection}.${queryEvent.operation} (${queryEvent.duration}ms)`, queryEvent as unknown as Record<string, unknown> );
+
+                try { objLogger?.info?.( `MongoDB query ${queryEvent.collection}.${queryEvent.operation} (${queryEvent.duration}ms)`, queryEvent as unknown as Record<string, unknown> ) }
+                catch{}
             }
             else if( event === 'mutation' )
             {
                 const mutationEvent = enriched as ModelMutationEvent;
 
                 safeCall( activeOptions.onMutation, mutationEvent );
-                objLogger?.info?.( `MongoDB mutation ${mutationEvent.collection}.${mutationEvent.operation} (${mutationEvent.duration}ms)`, mutationEvent as unknown as Record<string, unknown> );
+
+                try { objLogger?.info?.( `MongoDB mutation ${mutationEvent.collection}.${mutationEvent.operation} (${mutationEvent.duration}ms)`, mutationEvent as unknown as Record<string, unknown> ) }
+                catch{}
             }
             else if( event === 'cache' )
             {
                 const cacheEvent = enriched as ModelCacheEvent;
 
                 safeCall( activeOptions.onCache, cacheEvent );
-                objLogger?.debug?.( `MongoDB cache ${cacheEvent.collection}.${cacheEvent.operation}`, cacheEvent as unknown as Record<string, unknown> );
+
+                try { objLogger?.debug?.( `MongoDB cache ${cacheEvent.collection}.${cacheEvent.operation}`, cacheEvent as unknown as Record<string, unknown> ) }
+                catch{}
             }
             else if( event === 'error' )
             {
                 const errorEvent = enriched as ModelErrorEvent;
 
                 safeCall( activeOptions.onError, errorEvent );
-                objLogger?.error?.( `MongoDB error in ${errorEvent.collection}${errorEvent.operation ? '.' + errorEvent.operation : ''}: ${errorEvent.error.message}`, errorEvent as unknown as Record<string, unknown> );
+
+                try { objLogger?.error?.( `MongoDB error in ${errorEvent.collection}${errorEvent.operation ? '.' + errorEvent.operation : ''}: ${errorEvent.error.message}`, errorEvent as unknown as Record<string, unknown> ) }
+                catch{}
             }
         }
     }
@@ -802,16 +805,15 @@ export function dispatchObservabilityEvent<E extends ModelEventName>(
 
         if( activeOptions )
         {
-            safeCall( activeOptions.onSlowQuery, slowPayload );
+            safeCall( slowOptions.onSlowQuery ?? activeOptions.onSlowQuery, slowPayload );
 
             if( fnLogger )
             {
-                safeCall( fnLogger, { ...slowPayload, type: 'slowQuery' } as ModelEventsMap[ModelEventName] & { type: ModelEventName } );
+                safeCall( fnLogger, { ...slowPayload, type : 'slowQuery' } as ModelEventsMap[ModelEventName] & { type : ModelEventName });
             }
 
-            objLogger?.warn?.( `Slow MongoDB ${event} ${timed.collection}.${timed.operation} (${timed.duration}ms >= ${slowOptions.slowQueryMs}ms)`, slowPayload as unknown as Record<string, unknown> );
+            try { objLogger?.warn?.( `Slow MongoDB ${event} ${timed.collection}.${timed.operation} (${timed.duration}ms >= ${slowOptions.slowQueryMs}ms)`, slowPayload as unknown as Record<string, unknown> ) }
+            catch{}
         }
     }
 }
-
-

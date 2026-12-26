@@ -1,11 +1,11 @@
 # @webergency-utils/mongodb-model
 
-Type-safe MongoDB model abstraction for Node.js — converters, smart filters, computed properties, named access policies, cursor pagination, and streaming over root and embedded documents.
+Type-safe MongoDB model abstraction for Node.js — schema-first inference, converter recipes with auto-derived projections, smart filters, computed properties, named access policies, batched L1/L2 caching, HMAC-signed cursor pagination, streaming, and versioned migrations over root and embedded documents.
 
 [![npm](https://img.shields.io/npm/v/@webergency-utils/mongodb-model)](https://www.npmjs.com/package/@webergency-utils/mongodb-model)
 [![license](https://img.shields.io/npm/l/@webergency-utils/mongodb-model)](./LICENSE)
 [![Maintenance](https://img.shields.io/badge/maintenance-active-brightgreen.svg)](#maintenance)
-[![dependencies](https://img.shields.io/badge/dependencies-6-brightgreen.svg)](https://www.npmjs.com/package/@webergency-utils/mongodb-model?activeTab=dependencies)
+[![dependencies](https://img.shields.io/badge/dependencies-5-brightgreen.svg)](https://www.npmjs.com/package/@webergency-utils/mongodb-model?activeTab=dependencies)
 [![npm downloads](https://img.shields.io/npm/dm/@webergency-utils/mongodb-model)](https://www.npmjs.com/package/@webergency-utils/mongodb-model)
 <br>
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/webergency-utils/mongodb-model/badge)](https://securityscorecards.dev/viewer/?uri=github.com/webergency-utils/mongodb-model)
@@ -15,55 +15,53 @@ Type-safe MongoDB model abstraction for Node.js — converters, smart filters, c
 
 ## TL;DR
 
-```ts
-import { AbstractModels, AbstractModel, ObjectId } from '@webergency-utils/mongodb-model';
+```typescript
+import { AbstractModels, ObjectId, defineModel } from '@webergency-utils/mongodb-model';
 
-type JobDBE = { _id: ObjectId, title: string, status: string };
-type JobDTO = { id: string, title: string, status: string };
+type JobDBE = { _id: ObjectId, title: string, status: 'draft' | 'published', internalNotes?: string };
+type JobDTO = { id: string, title: string, status: 'draft' | 'published', internalNotes?: string };
 
 class Models extends AbstractModels
 {
-    jobs: JobModel;
+    jobs;
 
     constructor( uri: string )
     {
-        super( uri );
-        this.jobs = new JobModel( this, this.client.db( 'app' ).collection( 'jobs' ));
-    }
-}
+        super( uri, { cursorSecret: process.env.CURSOR_SECRET });
 
-class JobModel extends AbstractModel<JobDBE, JobDTO, {
-    converters: { dto: { converter: ( dbe: JobDBE ) => JobDTO }, dbe: { converter: ( dbe: JobDBE ) => JobDBE } }
-}>
-{
-    constructor( models: Models, collection: any )
-    {
-        super( models, collection,
-        {
-            converters:
+        this.jobs = defineModel<JobDBE, JobDTO>(
+            this,
+            this.client.db( 'app' ).collection<JobDBE>( 'jobs' ),
             {
-                dto : { converter: ( dbe ) => ({ id: String( dbe._id ), title: dbe.title, status: dbe.status }) },
-                dbe : { converter: ( dbe ) => dbe }
-            },
-            access:
-            {
-                filters:
+                cache      : { ttl: 60_000 },
+                timestamps : true,
+                converters :
                 {
-                    'guest-read'    : async() => ({ status: 'published' }),
-                    'admin'         : async() => ({})
+                    card : { pick: [ 'title', 'status' ] }
                 },
-                defaults: ({ operation }) => operation === 'read' ? 'guest-read' : undefined
+                access :
+                {
+                    filters :
+                    {
+                        'guest-read' : async() => ({ status: 'published' }),
+                        'admin'      : async() => ({})
+                    },
+                    defaults : ({ operation }) => operation === 'read' ? 'guest-read' : undefined
+                }
             }
-        });
+        );
     }
 }
 
 const models = new Models( process.env.MONGODB_URI! );
+
 await models.scope.execute( async() =>
 {
-    const page = await models.jobs.list({ limit: 20, sort: { title: 1 } });
-    console.log( page.items, page.cursors );
+    const page = await models.jobs.list({ limit: 20, sort: { title: 1 } }, 'card' );
+    console.log( page.items, page.nextCursor );
 }, { auth: { role: 'guest' } });
+
+await models.shutdown();
 ```
 
 ## Installation & Setup
@@ -74,32 +72,38 @@ npm install @webergency-utils/mongodb-model
 
 `mongodb` is a normal dependency of this package (not a peer dependency). Prefer a single `mongodb` install in your dependency tree so app and library share one `ObjectId` class. If two copies are present, the library still rewrites foreign ObjectId-like values to its own `ObjectId` on query and write paths.
 
+`snappy` is declared in `optionalDependencies` for MongoDB wire-protocol compression. When native `snappy` bindings are installed, `AbstractModels` defaults `compressors` to `['snappy']`; if `snappy` is omitted (`npm install --omit=optional`) or unavailable on the target platform, `resolveDefaultCompressors()` falls back automatically to Node's built-in `['zlib']`.
+
 Auth for named access policies is read from Flow scope. Pass it with `models.scope.execute(fn, { auth })` (or equivalent Flow start); `scope.assign` alone is not enough outside an active flow.
 
 See `example/` for a full domain (organizations → jobs → embedded applications) with converters, smart filters, computed properties, employer/recruiter access, cursors, and streams.
 
 ## Architecture & Internals
 
-- **Registry:** `AbstractModels` owns the shared `MongoClient`, Flow `scope`, transactions, collection-wide cache invalidation, and `shutdown()`.
-- **Shared Base Model:** `AbstractBaseModel` is the shared superclass of `AbstractModel` and `AbstractPropertyModel`, owning collaborator state, lifecycle tracking, `ModelCache`, observability emitters (`on` / `off`), `Aggregator` batching, and read methods (`get`, `getMany`, `find`, `aggregate`, `count`, `exists`).
-- **Root models:** `AbstractModel` / `defineModel` / `Model` — document CRUD (`create`, `createFrom`, `createMany`, `update`, `updateOne`, `updateMany`, `upsert`, `findOneAndUpdate`, `findOneAndDelete`, `delete`, `deleteMany`, `restore`, `restoreMany`, `hardDelete`, `hardDeleteMany`, `bulkWrite`), `list`/`stream`/`find`/`aggregate`/`count`/`exists`/`distinct`/`explain`/`watch`, `syncIndexes`, converter recipes, smart filters, computed properties, relations (`populate`), named access, timestamps, soft delete, optimistic concurrency (`versioning`), and lifecycle hooks.
-- **Property models:** `AbstractPropertyModel` / `definePropertyModel` / `PropertyModel` — embedded array/object paths (e.g. `applications[]`) with the same read/write surface (`create(parentID, ...)`, `createFrom(parentID, ...)`, `createMany(parentID, ...)`, `update`, `updateOne`, `updateMany`, `upsert`, `findOneAndUpdate`, `findOneAndDelete`, `delete`, `deleteMany`, `restore`, `restoreMany`, `hardDelete`, `hardDeleteMany`, `bulkWrite`, `distinct`, `explain`, `watch`, `syncIndexes`).
+- **Registry:** `AbstractModels` owns the shared `MongoClient`, Flow `scope`, transactions, collection-wide cache invalidation, index & `$jsonSchema` validator synchronization (`syncIndexes`, `syncValidators`), distributed-lock versioned migrations (`migrate`, `rollbackMigration`, `migrationStatus`), inheritable `cursorSecret`, and graceful `shutdown()`.
+- **Shared Base Model:** `AbstractBaseModel` is the shared superclass of `AbstractModel` and `AbstractPropertyModel`, owning collaborator state, lifecycle tracking, `ModelCache`, observability emitters (`on` / `off`), `Aggregator` batching, `$jsonSchema` validator sync (`syncValidator`), and read methods (`get`, `getMany`, `find`, `aggregate`, `count`, `exists`).
+- **Root models:** `AbstractModel` / `defineModel` / `Model` — document CRUD (`create`, `createFrom`, `createMany`, `createManyFrom`, `update`, `updateOne`, `updateMany`, `upsert`, `findOneAndUpdate`, `findOneAndDelete`, `delete`, `deleteMany`, `restore`, `restoreMany`, `hardDelete`, `hardDeleteMany`, `bulkWrite`), `list`/`stream`/`find`/`aggregate`/`count`/`exists`/`distinct`/`explain`/`watch`/`forEachBatch`/`backfill`, `syncIndexes`/`syncValidator`, schema-first inference (`schema`), converter recipes with auto-derived projections, smart filters, computed properties, relations (`populate`), named access, timestamps, soft delete, optimistic concurrency (`versioning`), audit trails (`audit`), and lifecycle hooks.
+- **Property models:** `AbstractPropertyModel` / `definePropertyModel` / `PropertyModel` — embedded array/object paths (e.g. `applications[]`) with the same read/write surface (`create(parentID, ...)`, `createFrom(parentID, ...)`, `createMany(parentID, ...)`, `createManyFrom(parentID, ...)`, `update`, `updateOne`, `updateMany`, `upsert`, `findOneAndUpdate`, `findOneAndDelete`, `delete`, `deleteMany`, `restore`, `restoreMany`, `hardDelete`, `hardDeleteMany`, segment-batched single-roundtrip `bulkWrite`, `distinct`, `explain`, `watch`, `syncIndexes`, `syncValidator`).
+- **Auto-derived projections:** Declarative `pick`, `rename`, and `extends` converter recipes automatically derive inclusion `$project` stages (`projection: false` opts out), and `mergeSortIntoInclusionProjection` merges required `sort` fields without MongoDB path collisions during `list`, `stream`, `find`, and `explain`.
 - **Access:** Named policies in `access.filters`; `defaults` picks a policy from operation + Flow auth. Subdocument ID mutations verify subdocument predicates via pipeline before mutating.
-- **Caching:** Built-in `ModelCache` (`cache: true | ModelCacheOptions | ModelCacheInstance`) caches `get` / `getMany` results per conversion and access scope with optional distributed L2 store (`store: ModelExternalCacheStore`), automatically invalidating on ID mutations, clearing on filter mutations, and invalidating sibling models registered on the same collection.
-- **Observability:** Hierarchical `observability` configuration (`AbstractModels` -> `AbstractModel` -> `AbstractPropertyModel`) with O(1) fast-path operation filtering (`operations`), three-tier synchronous `context` resolution (`options.context` > `models.scope` `context` > `observability.context`), rich caller `query` / `mutation` metadata, and `internal: true` pre-query attribution.
-- **Pagination:** Opaque cursors from `list` (`next:` / `prev:`); `stream` yields one converted document at a time.
+- **Caching:** Built-in `ModelCache` (`cache: true | ModelCacheOptions | ModelCacheInstance`) caches `get` / `getMany` results per conversion and access scope with optional distributed L2 store (`store: ModelExternalCacheStore`), batching multi-ID L2 reads and writes via `getMany` / `setMany` (with automatic `Promise.all` fallback for single-key stores), invalidating on ID mutations, clearing on filter mutations, and invalidating sibling models registered on the same collection.
+- **Observability:** Hierarchical `observability` configuration (`AbstractModels` -> `AbstractModel` -> `AbstractPropertyModel`) with O(1) fast-path operation filtering (`operations`), three-tier synchronous `context` resolution (`options.context` > `models.scope` `context` > `observability.context`), PII redaction (`redactFields`), rich caller `query` / `mutation` metadata, and `internal: true` pre-query attribution.
+- **Pagination & cursor security:** Opaque cursors from `list` (`next:` / `prev:`) are strictly validated against non-array payloads and NoSQL operator injection (throwing `ModelCursorError`), with optional HMAC-SHA256 signing via `cursorSecret`; `stream` yields one converted document at a time.
 - **Dual ObjectId installs:** BSON resolve / update / access / cursor paths coerce foreign ObjectId-like values.
 
-Runtime dependencies: `mongodb`, `@liqd-js/flow`, `@webergency-utils/aggregator`, `@webergency-utils/object-hash`, `@webergency-utils/mongodb-query-optimizer`, `snappy`.
+Runtime dependencies (5): `mongodb` (driver & BSON types), `@liqd-js/flow` (async request context & transaction session propagation), `@webergency-utils/aggregator` (same-tick `get` / `getMany` DataLoader batching), `@webergency-utils/object-hash` (deterministic access-filter scope hashing), `@webergency-utils/mongodb-query-optimizer` (aggregation pipeline stage fusion & pruning). Optional dependency (1): `snappy` (wire compression, with automatic built-in `zlib` fallback).
 
 ## Glossary
 
 - **DBE / DTO** — database entity vs API shape; converters map between them.
+- **Converter recipe** — declarative `pick`, `omit`, `rename`, `extends`, `custom`, or `'auto'` DTO mapping with optional auto-derived MongoDB projection.
+- **Schema-first model** — model whose `DBE`, default `DTO`, converter return types, and runtime validator are inferred directly from a `Standard Schema v1` or Zod/Valibot `schema`.
 - **Smart filter** — named filter/pipeline methods passed as `smartFilter: { byStatus: 'new' }`.
 - **Computed property** — `$addFields` / `$lookup` stages attached via converters or aggregate options.
 - **Named access policy** — string key under `access.filters` resolved by `defaults` or per-call `access`.
 - **Property model** — model bound to an embedded path on a root collection.
-- **Cursor** — opaque pagination token from `list` (`cursors.next` / `cursors.prev`).
+- **Cursor** — opaque, optionally HMAC-signed pagination token from `list` (`cursors.next` / `cursors.prev`, `nextCursor` / `prevCursor`).
+- **Migration** — versioned `{ id, description?, transactional?, up, down? }` step tracked and lease-locked in `_migrations`.
 
 ## API Reference
 
@@ -107,47 +111,55 @@ Runtime dependencies: `mongodb`, `@liqd-js/flow`, `@webergency-utils/aggregator`
 
 Registry for models sharing one Mongo client.
 
-- **constructor(`connectionString`, `options?`)** — creates or reuses a pooled `MongoClient`.
+- **constructor(`connectionString`, `options?`)** — creates or reuses a pooled `MongoClient`. Supports `ModelsOptions` (`optimizer`, `observability`, `queryDefaults`, `retry`, `audit`, `cursorSecret`, `migrations`, `migrationsCollection`, `migrationsDatabase`, plus `MongoClientOptions`).
 - **`scope`** — `{ start, assign, set, get, execute }` Flow helpers; use `execute(fn, scope)` for request auth.
-- **`transaction(fn)`** — `withTransaction` wrapper.
+- **`transaction(fn, options?)`** — `withTransaction` wrapper with automatic `ClientSession` propagation and optional transient retry.
+- **`syncIndexes(options?)` / `syncValidators(options?)`** — synchronize declarative indexes and MongoDB `$jsonSchema` collection validators across all registered models.
+- **`registerMigrations(migrations)` / `migrate(migrationsOrOptions?, options?)` / `rollbackMigration(migrationsOrOptions?, options?)` / `migrationStatus(migrations?, options?)`** — register and run versioned database migrations with distributed lease locking.
+- **`ping()` / `healthCheck()` / `withRetry(fn, options?)` / `watch(options?)`** — diagnostics, transient retry wrapper, and multi-collection Change Stream watcher.
 - **`shutdown({ timeout? })`** — wait for in-flight ops (optional timeout), then close the client.
 - **`assertOpen()` / `trackOperation()`** — used by models during queries.
+- **`resolveDefaultCompressors(probe?)`** — returns `['snappy']` when `snappy` resolves or `['zlib']` otherwise.
 
 ### `AbstractBaseModel`
 
 Shared superclass extended by both `AbstractModel` and `AbstractPropertyModel`. Exported so consumers can write helpers that accept either a root model or a subdocument property model.
 
-- **Reads:** `get(idOrIds, options?)`, `getMany(ids, options?)`, `find(options, conversion?, sort?)`, `aggregate(pipeline, options?)`, `count(pipelineOrOptions?, options?)`, `exists(idOrFilter?, options?)`
+- **Reads:** `get(idOrIds, options?)`, `getMany(ids, options?)`, `find(options, conversion?, sort?)`, `aggregate(pipeline, options?)`, `count(pipelineOrOptions?, options?)`, `exists(idOrFilter?, options?)`, `explain(listOptionsOrPipeline?, verbosity?)`
+- **Schema & Indexes:** `syncIndexes(options?)`, `syncValidator(options?)`
+- **Cache & Diagnostics:** `cacheStats()`, `invalidateCache(ids?, options?)`, `primeCache(id, value, options?)`, `idCollisionRisk(options?)`, `withRetry(fn, options?)`
 - **IDs:** `dbeID(id)`, `dtoID(id)`
 - **Events:** `on(event, handler)`, `off(event, handler)` for `'query' | 'mutation' | 'slowQuery' | 'cache' | 'error'`
 - **Resolvers:** `resolveSmartFilter(smartFilter)`, `resolveComputedProperties(properties)`
 
 ### `AbstractModel` / `defineModel` / `Model`
 
-Root collection model (extends `AbstractBaseModel`).
+Root collection model (extends `AbstractBaseModel`). Supports both explicit `<DBE, DTO>` generics and schema-first inference via `{ schema }` (Standard Schema v1 / Zod / Valibot).
 
-- **Reads:** `get`, `getMany`, `find`, `list`, `stream`, `aggregate`, `count`, `exists`
-- **Writes:** `create`, `createFrom`, `createMany`, `update`, `updateOne`, `updateMany`, `delete`, `deleteMany`
-- **Extensions:** `converters`, `smartFilters`, `computedProperties`, `access`, `cache`, `optimizer`, `observability`
-- **IDs:** override `dbeID` / `dtoID` when ids are not raw ObjectIds
+- **Reads:** `get`, `getMany`, `find`, `list`, `stream`, `aggregate`, `count`, `exists`, `distinct`, `explain`, `watch`, `forEachBatch`
+- **Writes:** `create`, `createFrom`, `createMany`, `createManyFrom`, `update`, `updateOne`, `updateMany`, `upsert`, `findOneAndUpdate`, `findOneAndDelete`, `delete`, `deleteMany`, `restore`, `restoreMany`, `hardDelete`, `hardDeleteMany`, `bulkWrite`, `backfill`
+- **Extensions:** `schema`, `jsonSchema`, `validate`, `converters`, `smartFilters`, `computedProperties`, `access`, `cache`, `optimizer`, `observability`, `indexes`, `timestamps`, `softDelete`, `versioning`, `relations`, `hooks`, `id`, `queryDefaults`, `collation`, `maxTimeMS`, `retry`, `audit`, `cursorSecret`
+- **IDs:** override `dbeID` / `dtoID` when ids are not raw ObjectIds (`defineModel` and `Model` convert `_id` via `String(id)` by default unless `dtoID` is overridden)
 - **Events:** `on('query' | 'mutation' | 'slowQuery' | 'cache' | 'error', handler)` / `off`
 
-`list` returns `{ items, total?, cursors: { next?, prev? } }`. Pass `cursor: \`next:${token}\`` (same `sort`) for the next page.
+`list` returns an array augmented with `{ items, total?, cursors: { next?, prev? }, nextCursor?, prevCursor? }`. Pass `cursor: page.nextCursor` (or `{ after: page.cursors.next }`) with the same `sort` for the next page.
 
 ### `AbstractPropertyModel` / `definePropertyModel` / `PropertyModel`
 
-Embedded-document model (`path` like `applications[]`, extends `AbstractBaseModel`).
+Embedded-document model (`path` like `applications[]`, extends `AbstractBaseModel`). Supports both explicit `<RootDBE, DBE, DTO>` generics and schema-first inference via `{ path, schema }`.
 
-- **Reads:** `get`, `getMany`, `find`, `list`, `stream`, `aggregate`, `count`, `exists`
-- **Writes:** `create(parentID, dbe, id?, options?)`, `createFrom(parentID, data, fromKeyOrId?, idOrOptions?, options?)`, `createMany(parentID, items, idsOrOptions?, options?)`, `update(id, update, options?)`, `updateOne(match, update, options?)`, `updateMany(idsOrFilter, update, options?)`, `delete(id, options?)`, `deleteMany(idsOrFilter, options?)`
+- **Reads:** `get`, `getMany`, `find`, `list`, `stream`, `aggregate`, `count`, `exists`, `distinct`, `explain`, `watch`, `forEachBatch`
+- **Writes:** `create(parentID, dbe, id?, options?)`, `createFrom(parentID, data, fromKeyOrId?, idOrOptions?, options?)`, `createMany(parentID, items, idsOrOptions?, options?)`, `createManyFrom(parentID, items, ...)`, `update(id, update, options?)`, `updateOne(match, update, options?)`, `updateMany(idsOrFilter, update, options?)`, `upsert(...)`, `findOneAndUpdate(...)`, `findOneAndDelete(...)`, `delete(id, options?)`, `deleteMany(idsOrFilter, options?)`, `restore`, `restoreMany`, `hardDelete`, `hardDeleteMany`, `bulkWrite(operations, options?)`, `backfill`
+- `bulkWrite` compiles consecutive batchable subdocument mutations (`create`, `update`, ID-array `updateMany`, `delete`, ID-array `deleteMany`) into single-roundtrip `collection.bulkWrite` segments while caching parent lookups per `parentID` and supporting `ordered: false` partial-progress error aggregation.
 - Access filters may use `_root` to constrain the parent document, and subdocument-level access filters are verified before ID updates/deletes.
 
 ### `ModelCache`
 
-In-memory TTL/LRU cache (`cache: true | ModelCacheOptions | ModelCacheInstance`):
+In-memory TTL/LRU cache with optional distributed L2 store (`cache: true | ModelCacheOptions | ModelCacheInstance`):
 
-- **Options:** `{ ttl?: number, maxTTL?: number, sliding?: boolean, maxSize?: number, clone?: boolean }`
-- Automatically caches `get` / `getMany` responses by conversion and access filter hash.
+- **Options:** `{ ttl?: number, maxTTL?: number, sliding?: boolean, maxSize?: number, clone?: boolean, store?: ModelExternalCacheStore }`
+- **Batch methods:** `getMany(keys)`, `getManyAsync(entries)`, `setMany(entries)`, `setManyAsync(entries)` (alongside `get`, `getAsync`, `set`, `setAsync`, `invalidateIds`, `invalidateIdsAsync`, `clear`, `clearAsync`, `stats`, and `buildCacheKey`).
+- Automatically caches `get` / `getMany` responses by conversion and access filter hash, batching L2 reads and writes in a single round-trip when `store.getMany` / `store.setMany` are provided (or `Promise.all` over `store.get` / `store.set` otherwise).
 - Automatically invalidates affected IDs on `update`, `updateOne`, `updateMany`, `delete`, and `deleteMany`, clears on non-ID filter mutations, and invalidates sibling models registered on the same collection in `AbstractModels`.
 
 ### Observability & Query Context
@@ -168,7 +180,8 @@ Configure `observability` on `AbstractModels`, `AbstractModel`, or `AbstractProp
 ### Converters
 
 - **`createDefaultConverters({ dtoID })`** — default `dto` / `dbe`
-- **`compileConverters(recipes, { dtoID })`** — `pick` / `omit` / `rename` / `custom` / `extends` / `computedProperties` / `projection`
+- **`compileConverters(recipes, { dtoID })`** — compiles `pick` / `omit` / `rename` / `custom` / `extends` / `computedProperties` / `projection` recipes. `pick`, `rename`, and `extends` recipes automatically derive an inclusion `projection` unless overridden or disabled with `projection: false`.
+- **`mergeSortIntoInclusionProjection(projection, sort)`** — safely merges sort keys (including `_root.*` fields) into an inclusion projection without introducing MongoDB path collisions or modifying exclusion projections.
 
 ### Access
 
@@ -235,13 +248,50 @@ Configure `observability` on `AbstractModels`, `AbstractModel`, or `AbstractProp
   - Configure `audit: true | 'audit_logs' | onAuditFn | { collection?, onAudit?, actions?, captureBefore?, captureAfter?, computeDiff?, redactFields?, redactReplacement? }` on `AbstractModels` or individual models.
   - Automatically captures `before` and `after` snapshots on updates, computes field-level `changes` (`{ [field]: { before, after } }`) via `computeAuditDiff`, redacts sensitive fields, and dispatches `ModelAuditEntry` records to `onAudit` and/or a MongoDB audit collection.
 
+### Schema-First Type Inference, `$jsonSchema` Sync, Signed Cursors & Versioned Migrations
+
+- **Schema-First Type Inference (`schema`) & MongoDB `$jsonSchema` Sync (`jsonSchema`, `syncValidator`, `syncValidators`):**
+  - Pass `schema` (any `Standard Schema v1` object with `~standard.validate` or Zod/Valibot schema with `safeParse` / `parse`) to `defineModel`, `Model`, `definePropertyModel`, or `PropertyModel` without writing manual `<DBE, DTO>` generics. TypeScript automatically infers `DBE`, default `DTO` (`_id` mapped to `id: string`), and converter recipe return types (`pick`, `omit`, `rename`, `extends`), while auto-wiring `schema` as the runtime `validate` guard.
+  - Configure `jsonSchema` (`Document | { schema, validationLevel?: 'off' | 'strict' | 'moderate', validationAction?: 'error' | 'warn' }`) or let `extractSchemaJsonSchema(schema)` extract it from `~standard.jsonSchema` / `schema.toJSONSchema()`. `normalizeMongoJsonSchema` strips `$schema` / `$id` / `$defs` / `default`, converts `const` to single-element `enum`, and maps `type: 'integer'` to `bsonType: ['int', 'long']`.
+  - Call `await model.syncValidator({ dryRun?, validationLevel?, validationAction?, session? })` or `await models.syncValidators(options?)` to apply `$jsonSchema` collection validators via `collMod` (automatically falling back to `createCollection` on `NamespaceNotFound` code `26`).
+- **Typed Cursor Validation & HMAC-SHA256 Tamper Protection (`ModelCursorError` & `cursorSecret`):**
+  - `generateCursorCondition(cursor, sort, options?)` strictly validates base64url encoding, array structure, sort-key arity, and BSON scalar payloads (`null`, `string`, `boolean`, finite `number`, valid `{ $oid }`, valid `{ $date }`), rejecting malformed or operator-injected tokens with `ModelCursorError` (`code: 'MODEL_CURSOR_ERROR'`, `reason: 'INVALID_FORMAT' | 'INVALID_SIGNATURE' | 'SORT_MISMATCH' | 'INVALID_VALUE'`).
+  - Configure `cursorSecret: string | Buffer` on `AbstractModels` (inherited by all registered root and property models) or per model to sign every cursor token (`<payload>.<hmac-sha256>`) over both the sort specification and cursor values using `getCursor(dbe, sort, { secret })` and constant-time `timingSafeEqual` verification.
+- **Versioned Migration Runner (`registerMigrations`, `migrate`, `rollbackMigration`, `migrationStatus`):**
+  - Register `ModelMigrationDefinition[]` (`{ id, description?, transactional?, up(ctx), down?(ctx) }`) via `new AbstractModels(uri, { migrations, migrationsCollection?, migrationsDatabase? })` or `models.registerMigrations([...])`.
+  - `await models.migrate({ to?, steps?, dryRun?, transactional?, lockTTL?, owner?, collection?, database? })` acquires an atomic lease lock in `_migrations` (`__migration_lock__`, automatically taking over expired leases), runs pending `up` handlers (wrapping `transactional: true` steps in `models.transaction()`), records execution metadata, and releases the lock.
+  - `await models.rollbackMigration({ steps?, to?, dryRun?, transactional? })` rolls back applied migrations in reverse order (`to: ''` rolls back all), and `await models.migrationStatus()` reports `{ applied, pending, unknownApplied }`. Failures throw `ModelMigrationError` (`MODEL_MIGRATION_ERROR | MODEL_MIGRATION_LOCKED | MODEL_MIGRATION_CONFLICT`). Standalone helpers `runMigrations`, `rollbackMigrations`, and `getMigrationStatus` are also exported.
+
+### Polymorphism, Atlas & Vector Search, Facets & GroupBy, Distributed Redis Cache & Field-Level Encryption
+
+- **Explicit Access Policy Bypass (`access: false`):**
+  - Pass `{ access: false }` on any read or write call (trusted system/cron/webhook paths) to explicitly bypass `access.defaults` without registering a dummy pass-through policy.
+- **Partial & Operator-Aware Schema Update Validation:**
+  - Models configured with `schema` automatically validate both full creates and partial/operator updates (`{ status: 'published' }`, dotted paths `'profile.bio'`, `$set`, `$setOnInsert`, `$inc`, `$mul`, `$min`, `$max`, `$push`, `$addToSet`, and `$unset` required-field checks) without requiring full-document payloads on updates.
+- **Inherited Parent Soft-Delete & Access on `PropertyModel` (`inheritParentSoftDelete`, `inheritParentAccess`):**
+  - Configure `inheritParentSoftDelete: true` and/or `inheritParentAccess: true` on `definePropertyModel` / `PropertyModel` (or globally on `AbstractModels`) so subdocument reads (`list`, `get`, `count`) and writes (`create`, `update`, `delete`, `restore`) automatically enforce all ancestor soft-delete and access filters.
+- **Single-Collection Polymorphism / Discriminators (`discriminator`):**
+  - Share one MongoDB collection across multiple typed models via `discriminator: 'article'` or `discriminator: { field: 'kind', value: 'article' }` (plus optional `name` for `models.getModel(name)`). Automatically stamps the discriminator on `create` / `createMany` / `upsert` / `bulkWrite` and scopes every read, aggregation, update, delete, and `watch` stream.
+- **Atlas Search (`search`) & Vector Search (`vectorSearch`):**
+  - `await model.search({ index?, text?, phrase?, autocomplete?, compound?, operator?, highlight?, count?, includeScore?, includeHighlights?, includePaginationToken? }, listOptions?, as?)` compiles Stage-0 `$search` pipelines and attaches `searchScore` / `searchHighlights` / `searchSequenceToken` metadata.
+  - `await model.vectorSearch({ index, path, queryVector, numCandidates?, limit, exact?, filter?, includeScore? }, listOptions?, as?)` compiles Stage-0 `$vectorSearch` ANN/ENN pipelines, merging model access, soft-delete, and discriminator filters directly into `$vectorSearch.filter` and attaching `vectorScore`.
+- **Typed Faceted Search (`facet`) & Declarative Aggregations (`groupBy`):**
+  - `await model.facet({ items: { limit: 20, as: 'card' }, byStatus: { sortByCount: 'status' }, salaryBands: { bucket: { groupBy: 'salary', boundaries: [0, 100_000, 200_000], default: '200k+' } }, total: { count: true } }, options?)` runs multi-slice `$facet` queries with automatic DTO conversion per slice.
+  - `await model.groupBy({ by: ['status', 'department'], count: true, avg: { avgSalary: 'salary' }, max: { topSalary: 'salary' }, having: { count: { $gte: 2 } }, sort: { count: -1 }, limit: 10 })` builds access- and soft-delete-aware `$group` summaries.
+- **Distributed Redis / Valkey L2 Cache & Stampede Protection (`RedisCacheStore`, `InMemoryExternalCacheStore`, `enableChangeStreamInvalidation`):**
+  - `new RedisCacheStore(redisClient, { prefix?, defaultTTL?, clientStyle?, serializer? })` implements `ModelExternalCacheStore` over any `ioredis` / `node-redis`-compatible client with `MGET`, `SET PX` + reverse ID-set indexing (`SADD` / `SMEMBERS` + `DEL`), and `KEYS` / `SCAN`-based `clear()`.
+  - `ModelCache` supports `{ namespace, singleflight: true }` (`getOrLoadAsync`) to coalesce concurrent L1/L2 cache misses and `clearLocal()`, while `models.enableChangeStreamInvalidation()` watches collection Change Streams to evict local L1 caches across multi-node deployments without redundant L2 write-backs.
+- **Application-Layer Field-Level Encryption (`createFieldCipher`, `createFieldEncryptionHooks`, `createBlindIndexSmartFilter`):**
+  - `const cipher = createFieldCipher({ key, keyId: 'v2', previousKeys: { v1: oldKey }, blindIndexKey })` provides authenticated AES-256-GCM field envelopes (`enc:v1:<keyId>:<iv>:<tag>:<ct>`) bound to field-path AAD, transparent key rotation (`needsRotation`, `reencrypt`), and deterministic HMAC-SHA256 blind indexes (`cipher.blindIndex(value)`).
+  - `createFieldEncryptionHooks({ cipher, fields: [{ field: 'ssn', blindIndexField: 'ssnHash' }, 'profile.taxId'] })` encrypts plaintext fields on `beforeCreate` / `beforeUpdate` (including `$set` / `$setOnInsert` / dotted paths), and `decryptDocumentFields(doc, cipher, fields)` / `createBlindIndexSmartFilter(cipher, 'ssnHash', { domain: 'ssn' })` decrypt DTOs and query equality via blind indexes.
+
 ### Helpers (selected)
 
-Re-exported object helpers include `objectHash`, `objectFlatten`, `deleteNullishProperties`, `i18n`, `generateRandomId`, `createIdGenerator`, `estimateIdCollisionRisk`, and related utilities. Pipeline/access internals (`PipelineBuilder`, `AccessControl`) are available for advanced composition.
+Re-exported helpers include `objectHash`, `objectFlatten`, `deleteNullishProperties`, `i18n`, `resolveBSONObject`, `getCursor`, `generateCursorCondition`, `mergeSortIntoInclusionProjection`, `normalizeMongoJsonSchema`, `extractSchemaJsonSchema`, `resolveModelJsonSchema`, `resolveDefaultCompressors`, `generateRandomId`, `createIdGenerator`, `estimateIdCollisionRisk`, `getActiveSession`, and related utilities. Pipeline/converter/access internals (`PipelineBuilder`, `ConverterManager`, `AccessControl`) and internal symbols (`REGISTER_MODEL`, `GET_PARENT`, `GET_OPTIMIZER_OPTIONS`, `GET_OBSERVABILITY_OPTIONS`, `HAS_OBSERVABILITY_LISTENERS`, `EMIT_OBSERVABILITY_EVENT`, `RESOLVED_OPERATION_FILTER`, `RESOLVED_SESSION`, `GET_CURSOR_SECRET`) are exported for advanced composition.
 
 ### Errors
 
-- `ModelError`, `ModelQueryError`, `ModelConverterError`, `ModelAccessDeniedError`, `ModelAccessConfigError`, `ModelValidationError`, `ModelVersionConflictError`, `ModelIdCollisionError`, `ConverterRecipeError`
+- `ModelError`, `ModelQueryError`, `ModelConverterError`, `ModelAccessDeniedError`, `ModelAccessConfigError`, `ModelValidationError`, `ModelVersionConflictError`, `ModelIdCollisionError`, `ModelCursorError`, `ModelMigrationError`, `ConverterRecipeError`
 
 ## Troubleshooting
 
@@ -258,6 +308,16 @@ Fix: dedupe `mongodb` in the lockfile. The library also coerces foreign ObjectId
 ### Property `list({ count: true, cursor: 'prev:…' })` threw sort mismatch
 
 Fixed: count pipelines omit the pagination cursor and reuse the normalized list sort. Upgrade to a build that includes that fix.
+
+### Cursor throws `ModelCursorError` (`INVALID_SIGNATURE` or `SORT_MISMATCH`)
+
+Cause: the client replayed a cursor token under a different `sort` specification than the `list()` call that issued it, or `cursorSecret` was rotated / omitted when the cursor was generated.  
+Fix: pass the exact same `sort` object across paginated `list()` / `stream()` / `find()` calls and ensure all app instances share the same `cursorSecret`. Catch `err instanceof ModelCursorError` and inspect `err.reason` to return HTTP `400 Bad Request` instead of `500`.
+
+### `models.migrate()` throws `ModelMigrationError` (`MODEL_MIGRATION_LOCKED`)
+
+Cause: another instance is actively running migrations (holding `__migration_lock__` in `_migrations` before `expiresAt`), or a previous runner crashed and its lease TTL (`lockTTL`, default `300000` ms) has not expired yet.  
+Fix: run `await models.migrationStatus()` to inspect applied vs pending migrations, wait for the active runner or lease TTL expiration, or configure a shorter `lockTTL` for short-lived migration jobs.
 
 ## Maintenance
 

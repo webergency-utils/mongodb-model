@@ -1,11 +1,9 @@
 {
-  "include": ["src/**/*"],
-  "exclude": ["node_modules", "src/tests"],
   "compilerOptions": {
-    "rootDir": "src",
-    "outDir": "dist",
+    "rootDir": "./src",
+    "outDir": "./dist",
     "declaration": true,
-    "declarationDir": "dist",
+    "declarationDir": "./dist",
     "resolveJsonModule": true,
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,
@@ -13,15 +11,16 @@
     "skipLibCheck": true,
     "lib": ["esnext", "dom"],
     "types": ["node"],
-    "module": "node16",
+    "module": "esnext",
     "target": "esnext",
-    "moduleResolution": "node16",
-    "declarationMap": true,
+    "moduleResolution": "bundler",
     "allowSyntheticDefaultImports": true,
     "noFallthroughCasesInSwitch": true,
     "noImplicitReturns": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "pretty": true
-  }
+  },
+  "include": ["src/**/*"],
+  "exclude": ["node_modules", "dist", "src/tests/**/*"]
 }

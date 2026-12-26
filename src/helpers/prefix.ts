@@ -4,84 +4,239 @@ import { objectSet } from './object.js';
 
 type Filter = Record<string, any>;
 
-function addPrefixToValue( filter: Filter | any, prefix: string, prefixKeys: boolean = true ): Filter | any
+const EXPRESSION_OPERATORS = new Set(
+    [
+        '$cond',
+        '$switch',
+        '$function',
+        '$accumulator',
+        '$reduce',
+        '$map',
+        '$filter',
+        '$convert',
+        '$dateFromString'
+    ]);
+
+const VALUE_PIPELINE_STAGES = new Set([ '$addFields', '$match', '$set', '$sort' ]);
+const QUERY_COMPARISON_OPERATORS = new Set([ '$eq', '$ne', '$in', '$nin', '$gt', '$gte', '$lt', '$lte', '$all', '$regex', '$options', '$exists', '$type', '$size', '$mod' ]);
+const COMPOUND_PIPELINE_STAGES = new Set([ '$bucket', '$bucketAuto', '$fill', '$graphLookup', '$replaceRoot', '$replaceWith', '$sample', '$unwind' ]);
+
+function getSingleOwnKey( obj: object ): string | undefined
 {
-    if( typeof filter === 'string' && filter.match( /^\$\$ROOT\./ ) ){ return filter.replace( /^\$\$ROOT\./, '$' ) }
-    if( typeof filter === 'string' && filter.match( /^\$_root\./ ) ){ return '$' + filter.substring( '$_root.'.length ) }
-    if( typeof filter === 'string' && filter.match( /^\$[^\$]/ ) ){ return prefix ? filter.replace( /^\$/, '$' + prefix + '.' ) : filter }
-    if( typeof filter === 'string' ){ return filter }
-    if( typeof filter !== 'object' || filter === null ){ return filter }
+    let singleKey: string | undefined;
 
-    if( typeof filter === 'object' && !Array.isArray( filter ) && Object.keys( filter ).length === 1 && [ '$cond', '$switch', '$function', '$accumulator', '$reduce', '$map', '$filter', '$convert', '$dateFromString' ].includes( Object.keys( filter )[0] ) )
+    for( const key in obj )
     {
-        const key = Object.keys( filter )[0];
-
-        if( key === '$switch' )
+        if( Object.prototype.hasOwnProperty.call( obj, key ))
         {
-            return {
-                $switch:
-                {
-                    branches    : filter.$switch.branches.map(( branch: any ) => ({ ...branch, case: addPrefixToValue( branch.case, prefix, prefixKeys ) })),
-                    default     : addPrefixToValue( filter.$switch.default, prefix, prefixKeys )
-                }
-            };
-        }
-        else if( key === '$function' )
-        {
-            return {
-                $function:
-                {
-                    lang    : filter[key].lang,
-                    args    : addPrefixToValue( filter[key].args, prefix, false ),
-                    body    : filter[key].body
-                }
-            };
-        }
+            if( singleKey !== undefined ){ return undefined }
 
-        return { [key]: Object.fromEntries( Object.entries( filter[key] ).map(([ k, value ]) => [ k, addPrefixToValue( value, prefix ) ])) };
+            singleKey = key;
+        }
     }
 
-    if( typeof filter === 'object' && isNonPlainOptimizerValue( filter ) )
+    return singleKey;
+}
+
+function getFirstOwnKey( obj: object ): string | undefined
+{
+    for( const key in obj )
     {
+        if( Object.prototype.hasOwnProperty.call( obj, key )){ return key }
+    }
+
+    return undefined;
+}
+
+function addPrefixToValue( filter: Filter | any, prefix: string, prefixKeys: boolean = true, prefixStrings: boolean = true ): Filter | any
+{
+    if( typeof filter === 'string' )
+    {
+        if( !prefixStrings || !filter.startsWith( '$' )){ return filter }
+
+        if( filter.startsWith( '$$ROOT.' )){ return '$' + filter.substring( 7 ) }
+
+        if( filter.startsWith( '$_root.' )){ return '$' + filter.substring( 7 ) }
+
+        if( filter.length > 1 && filter.charCodeAt( 1 ) !== 36 )
+        {
+            return prefix ? '$' + prefix + '.' + filter.substring( 1 ) : filter;
+        }
+
         return filter;
     }
 
-    return addPrefixToFilter( filter, prefix, prefixKeys );
-}
+    if( typeof filter !== 'object' || filter === null ){ return filter }
 
-export function addPrefixToFilter( filter: Filter, prefix: string, prefixKeys: boolean = true ): Filter
-{
-    if( Array.isArray( filter ) )
+    if( Array.isArray( filter ))
     {
-        return filter.map( item => addPrefixToValue( item, prefix, prefixKeys ));
+        const len = filter.length;
+        const out = new Array( len );
+
+        for( let i = 0; i < len; i++ )
+        {
+            out[i] = addPrefixToValue( filter[i], prefix, prefixKeys, prefixStrings );
+        }
+
+        return out;
     }
 
-    let newFilter: Filter = {};
+    if( isNonPlainOptimizerValue( filter )){ return filter }
+
+    const singleKey = getSingleOwnKey( filter );
+
+    if( singleKey !== undefined && EXPRESSION_OPERATORS.has( singleKey ))
+    {
+        if( singleKey === '$switch' )
+        {
+            return {
+                $switch :
+                {
+                    branches : filter.$switch.branches.map(( branch: any ) => ({
+                        ...branch,
+                        case : addPrefixToValue( branch.case, prefix, prefixKeys, true ),
+                        ...( branch.then !== undefined ? { then : addPrefixToValue( branch.then, prefix, false, true ) } : {})
+                    })),
+                    ...( filter.$switch.default !== undefined ? { default : addPrefixToValue( filter.$switch.default, prefix, false, true ) } : {})
+                }
+            };
+        }
+
+        if( singleKey === '$function' )
+        {
+            return {
+                $function :
+                {
+                    lang : filter.$function.lang,
+                    args : addPrefixToValue( filter.$function.args, prefix, false, true ),
+                    body : filter.$function.body
+                }
+            };
+        }
+
+        const inner = filter[singleKey];
+
+        if( Array.isArray( inner ) || typeof inner !== 'object' || inner === null )
+        {
+            return { [singleKey] : addPrefixToValue( inner, prefix, false, true ) };
+        }
+
+        const mapped: Record<string, any> = {};
+
+        for( const k in inner )
+        {
+            if( Object.prototype.hasOwnProperty.call( inner, k ))
+            {
+                mapped[k] = addPrefixToValue( inner[k], prefix, false, true );
+            }
+        }
+
+        return { [singleKey] : mapped };
+    }
+
+    if( !prefixKeys && singleKey !== undefined && singleKey.startsWith( '$' ))
+    {
+        if( QUERY_COMPARISON_OPERATORS.has( singleKey ))
+        {
+            return { [singleKey] : addPrefixToValue( filter[singleKey], prefix, false, false ) };
+        }
+
+        return { [singleKey] : addPrefixToValue( filter[singleKey], prefix, false, true ) };
+    }
+
+    return addPrefixToFilter( filter, prefix, prefixKeys, prefixStrings );
+}
+
+export function addPrefixToFilter( filter: Filter, prefix: string, prefixKeys: boolean = true, prefixStrings: boolean = false ): Filter
+{
+    if( Array.isArray( filter ))
+    {
+        const len = filter.length;
+        const out = new Array( len );
+
+        for( let i = 0; i < len; i++ )
+        {
+            out[i] = addPrefixToValue( filter[i], prefix, prefixKeys, prefixStrings );
+        }
+
+        return out;
+    }
+
+    const newFilter: Filter = {};
+    let rootFilterObj: Filter | undefined;
 
     for( const key in filter )
     {
-        if( filter.hasOwnProperty( key ) )
+        if( Object.prototype.hasOwnProperty.call( filter, key ))
         {
             if( key === '_root' )
             {
-                Object.assign( newFilter, addPrefixToValue( filter[key], prefix, false ));
+                rootFilterObj = addPrefixToValue( filter[key], prefix, false, prefixStrings );
             }
-            else if( key.startsWith( '_root.' ) )
+            else if( key.startsWith( '_root.' ))
             {
-                newFilter[key.substring( '_root.'.length )] = addPrefixToValue( filter[key], prefix, false );
+                newFilter[key.substring( 6 )] = addPrefixToValue( filter[key], prefix, false, prefixStrings );
             }
             else if( key === '$function' )
             {
-                newFilter = addPrefixToValue( filter, prefix, prefixKeys );
-                break;
+                const fnVal = filter.$function;
+
+                newFilter.$function = fnVal && typeof fnVal === 'object'
+                    ? {
+                        lang : fnVal.lang,
+                        args : addPrefixToValue( fnVal.args, prefix, false, true ),
+                        body : fnVal.body
+                    }
+                    : fnVal;
             }
-            else if( !prefixKeys || key.startsWith( '$' ) )
+            else if( key === '$expr' )
             {
-                newFilter[key] = addPrefixToValue( filter[key], prefix, prefixKeys );
+                newFilter.$expr = addPrefixToValue( filter.$expr, prefix, false, true );
+            }
+            else if( !prefixKeys || key.startsWith( '$' ))
+            {
+                const nextPrefixStrings = QUERY_COMPARISON_OPERATORS.has( key ) ? false : prefixStrings;
+
+                newFilter[key] = addPrefixToValue( filter[key], prefix, prefixKeys, nextPrefixStrings );
             }
             else
             {
-                newFilter[`${prefix}.${key}`] = addPrefixToValue( filter[key], prefix, false );
+                const outKey = prefix ? `${prefix}.${key}` : key;
+                const val = filter[key];
+                const isExprVal = val !== null && typeof val === 'object' && !Array.isArray( val ) && !isNonPlainOptimizerValue( val );
+
+                newFilter[outKey] = addPrefixToValue( val, prefix, false, prefixStrings || isExprVal );
+            }
+        }
+    }
+
+    if( rootFilterObj && typeof rootFilterObj === 'object' && !Array.isArray( rootFilterObj ))
+    {
+        for( const rKey in rootFilterObj )
+        {
+            if( !Object.prototype.hasOwnProperty.call( rootFilterObj, rKey )){ continue }
+
+            if( Object.prototype.hasOwnProperty.call( newFilter, rKey ))
+            {
+                const existing = newFilter[rKey];
+                const incoming = rootFilterObj[rKey];
+
+                if( rKey === '$and' && Array.isArray( existing ) && Array.isArray( incoming ))
+                {
+                    newFilter.$and = [ ...existing, ...incoming ];
+                }
+                else
+                {
+                    const andBranches = Array.isArray( newFilter.$and ) ? [ ...newFilter.$and ] : [];
+
+                    andBranches.push({ [rKey] : existing }, { [rKey] : incoming });
+                    delete newFilter[rKey];
+                    newFilter.$and = andBranches;
+                }
+            }
+            else
+            {
+                newFilter[rKey] = rootFilterObj[rKey];
             }
         }
     }
@@ -93,84 +248,152 @@ export function addPrefixToPipeline( pipeline: Document[], prefix: string ): Doc
 {
     if( !prefix ){ return pipeline }
 
-    const prefixed = [];
+    const prefixed: Document[] = [];
 
-    for( const pipelineStage of pipeline )
+    for( let i = 0; i < pipeline.length; i++ )
     {
-        const [ stage, query ] = Object.entries( pipelineStage )[0];
+        const pipelineStage = pipeline[i];
+        const stage = getFirstOwnKey( pipelineStage )!;
+        const query = pipelineStage[stage];
 
-        if([ '$addFields', '$facet', '$match', '$set', '$sort' ].includes( stage ) )
+        if( VALUE_PIPELINE_STAGES.has( stage ))
         {
-            prefixed.push({ [stage]: addPrefixToValue( query, prefix ) });
+            prefixed.push({ [stage] : addPrefixToValue( query, prefix, true, stage !== '$match' ) });
         }
-        else if([ '$group' ].includes( stage ) )
+        else if( stage === '$facet' )
         {
-            prefixed.push({ [stage]: Object.fromEntries( Object.entries( query ).map(([ key, value ]) => [ key === '_id' ? key : prefix + '.' + key, addPrefixToValue( value, prefix ) ])) });
-        }
-        else if([ '$limit', '$skip' ].includes( stage ) )
-        {
-            prefixed.push({ [stage]: query });
-        }
-        else if([ '$unset', '$count' ].includes( stage ) )
-        {
-            prefixed.push({ [stage]: Array.isArray( query ) ? query.map( field => `${prefix}.${field}` ) : `${prefix}.${query}` });
-        }
-        else if([ '$project' ].includes( stage ) )
-        {
-            prefixed.push({ [stage]: projectionToProject( query, prefix ) });
-        }
-        else if([ '$densify' ].includes( stage ) )
-        {
-            prefixed.push(
+            const facetOut: Record<string, Document[]> = {};
+
+            for( const key in query )
             {
-                $densify:
+                if( Object.prototype.hasOwnProperty.call( query, key ))
                 {
-                    field               : addPrefixToValue( query.field, prefix ),
-                    partitionByFields   : query.partitionByFields.map(( field: string ) => addPrefixToValue( field, prefix )),
-                    range               :
+                    facetOut[key] = Array.isArray( query[key]) ? addPrefixToPipeline( query[key], prefix ) : query[key];
+                }
+            }
+
+            prefixed.push({ $facet : facetOut });
+        }
+        else if( stage === '$group' )
+        {
+            const grouped: Record<string, any> = {};
+
+            for( const key in query )
+            {
+                if( Object.prototype.hasOwnProperty.call( query, key ))
+                {
+                    grouped[key === '_id' ? key : prefix + '.' + key] = addPrefixToValue( query[key], prefix );
+                }
+            }
+
+            prefixed.push({ [stage] : grouped });
+        }
+        else if( stage === '$limit' || stage === '$skip' )
+        {
+            prefixed.push({ [stage] : query });
+        }
+        else if( stage === '$unset' || stage === '$count' )
+        {
+            prefixed.push({ [stage] : Array.isArray( query ) ? query.map( field => `${prefix}.${field}` ) : `${prefix}.${query}` });
+        }
+        else if( stage === '$project' )
+        {
+            prefixed.push({ [stage] : projectionToProject( query, prefix ) });
+        }
+        else if( stage === '$densify' )
+        {
+            const densifyField = typeof query.field === 'string' && !query.field.startsWith( '$' )
+                ? `${prefix}.${query.field}`
+                : addPrefixToValue( query.field, prefix );
+            const partitionByFields = Array.isArray( query.partitionByFields )
+                ? query.partitionByFields.map(( field: string ) =>
+                    typeof field === 'string' && !field.startsWith( '$' )
+                        ? `${prefix}.${field}`
+                        : addPrefixToValue( field, prefix ))
+                : undefined;
+            const bounds = Array.isArray( query.range?.bounds )
+                ? query.range.bounds.map(( bound: any ) => addPrefixToValue( bound, prefix ))
+                : query.range?.bounds;
+
+            prefixed.push(
+                {
+                    $densify :
                     {
-                        step    : query.range.step,
-                        unit    : query.range.unit,
-                        bounds  : query.range.bounds.map(( bound: any ) => addPrefixToValue( bound, prefix ))
+                        field : densifyField,
+                        ...( partitionByFields ? { partitionByFields } : {}),
+                        range :
+                        {
+                            step : query.range.step,
+                            ...( query.range.unit !== undefined ? { unit : query.range.unit } : {}),
+                            bounds
+                        }
+                    }
+                });
+        }
+        else if( stage === '$geoNear' )
+        {
+            const geo: Record<string, any> = {};
+
+            for( const key in query )
+            {
+                if( Object.prototype.hasOwnProperty.call( query, key ))
+                {
+                    geo[key] = addPrefixToValue( query[key], prefix );
+                }
+            }
+
+            geo.near = query.near;
+            prefixed.push({ $geoNear : geo });
+        }
+        else if( stage === '$lookup' )
+        {
+            let letVars: Record<string, any> | undefined;
+
+            if( query.let )
+            {
+                letVars = {};
+
+                for( const key in query.let )
+                {
+                    if( Object.prototype.hasOwnProperty.call( query.let, key ))
+                    {
+                        letVars[key] = addPrefixToValue( query.let[key], prefix );
                     }
                 }
-            });
-        }
-        else if([ '$geoNear' ].includes( stage ) )
-        {
+            }
+
             prefixed.push(
-            {
-                $geoNear:
                 {
-                    ...Object.fromEntries( Object.entries( query ).map(([ key, value ]) => [ key, addPrefixToValue( value, prefix ) ])),
-                    near: query.near
-                }
-            });
+                    $lookup :
+                    {
+                        ...query,
+                        from : query.from,
+                        ...( query.localField ? { localField : prefix + '.' + query.localField } : undefined ),
+                        ...( query.foreignField ? { foreignField : query.foreignField } : undefined ),
+                        as   : prefix + '.' + query.as,
+                        ...( letVars ? { let : letVars } : undefined )
+                    }
+                });
         }
-        else if([ '$lookup' ].includes( stage ) )
-        {
-            prefixed.push(
-            {
-                $lookup:
-                {
-                    ...query,
-                    from    : query.from,
-                    ...( query.localField ? { localField: prefix + '.' + query.localField } : undefined ),
-                    ...( query.foreignField ? { foreignField: query.foreignField } : undefined ),
-                    as      : prefix + '.' + query.as,
-                    ...( query.let ? { let: Object.fromEntries( Object.entries( query.let ).map(([ key, value ]) => [ key, addPrefixToValue( value, prefix ) ])) } : undefined )
-                }
-            });
-        }
-        else if([ '$bucket', '$bucketAuto', '$fill', '$graphLookup', '$replaceRoot', '$replaceWith', '$sample', '$unwind' ].includes( stage ) )
+        else if( COMPOUND_PIPELINE_STAGES.has( stage ))
         {
             if( typeof query === 'string' )
             {
-                prefixed.push({ [stage]: addPrefixToValue( query, prefix ) });
+                prefixed.push({ [stage] : addPrefixToValue( query, prefix ) });
             }
             else
             {
-                prefixed.push({ [stage]: Object.fromEntries( Object.entries( query ).map(([ key, value ]) => [ key, addPrefixToValue( value, prefix ) ])) });
+                const mapped: Record<string, any> = {};
+
+                for( const key in query )
+                {
+                    if( Object.prototype.hasOwnProperty.call( query, key ))
+                    {
+                        mapped[key] = addPrefixToValue( query[key], prefix );
+                    }
+                }
+
+                prefixed.push({ [stage] : mapped });
             }
         }
         else
@@ -182,46 +405,74 @@ export function addPrefixToPipeline( pipeline: Document[], prefix: string ): Doc
     return prefixed;
 }
 
-export function addPrefixToUpdate<RootDBE, DBE>( update: Partial<DBE> | UpdateFilter<DBE>, prefix: string ): Partial<RootDBE> | UpdateFilter<RootDBE>
+export function addPrefixToUpdate<RootDBE, DBE>( update: Partial<DBE> | UpdateFilter<DBE>, prefix: string, parentOp?: string ): Partial<RootDBE> | UpdateFilter<RootDBE>
 {
     const newUpdate: Record<string, any> = {};
+    const record = update as Record<string, any>;
 
-    for( const [ key, value ] of Object.entries( update ) )
+    for( const key in record )
     {
-        if( key.startsWith( '$' ) )
+        if( Object.prototype.hasOwnProperty.call( record, key ))
         {
-            newUpdate[key] = addPrefixToUpdate( value, prefix );
-        }
-        else
-        {
-            newUpdate[`${prefix}.${key}`] = value;
+            const value = record[key];
+
+            if( key.startsWith( '$' ))
+            {
+                newUpdate[key] = addPrefixToUpdate( value, prefix, key );
+            }
+            else
+            {
+                newUpdate[`${prefix}.${key}`] = parentOp === '$rename' && typeof value === 'string'
+                    ? `${prefix}.${value}`
+                    : value;
+            }
         }
     }
 
     return newUpdate;
 }
 
-export function isExclusionProjection( projection: FindOptions['projection'] ): boolean
+function hasNonOperatorKeys( obj: object ): boolean
 {
-    if( typeof projection !== 'object' || projection === null )
+    for( const key in obj )
     {
-        return false;
+        if( Object.prototype.hasOwnProperty.call( obj, key ) && key.startsWith( '$' ))
+        {
+            return false;
+        }
     }
 
-    let isExclusion = undefined;
+    return true;
+}
 
-    for( const value of Object.values( projection ) )
+export function isExclusionProjection( projection: FindOptions['projection']): boolean
+{
+    if( typeof projection !== 'object' || projection === null ){ return false }
+
+    let isExclusion: boolean | undefined = undefined;
+    let sawIdExclusion = false;
+    const record = projection as Record<string, any>;
+
+    for( const key in record )
     {
-        if( typeof value === 'number' && value === 0 )
+        if( !Object.prototype.hasOwnProperty.call( record, key )){ continue }
+
+        const value = record[key];
+        const isZeroOrFalse = ( typeof value === 'number' && value === 0 ) || value === false;
+
+        if( isZeroOrFalse )
         {
-            if( isExclusion === false )
+            if( key === '_id' )
             {
-                throw new Error( 'Projection cannot contain both exclusion and inclusion' );
+                sawIdExclusion = true;
+                continue;
             }
+
+            if( isExclusion === false ){ throw new Error( 'Projection cannot contain both exclusion and inclusion' ) }
 
             isExclusion = true;
         }
-        else if( typeof value === 'object' && Object.keys( value ).every( key => !key.startsWith( '$' )) )
+        else if( typeof value === 'object' && value !== null && hasNonOperatorKeys( value ))
         {
             const res = isExclusionProjection( value );
 
@@ -234,16 +485,15 @@ export function isExclusionProjection( projection: FindOptions['projection'] ): 
         }
         else
         {
-            if( isExclusion === true )
-            {
-                throw new Error( 'Projection cannot contain both exclusion and inclusion' );
-            }
+            if( isExclusion === true ){ throw new Error( 'Projection cannot contain both exclusion and inclusion' ) }
 
             isExclusion = false;
         }
     }
 
-    return isExclusion ?? false;
+    if( isExclusion !== undefined ){ return isExclusion }
+
+    return sawIdExclusion;
 }
 
 /**
@@ -262,9 +512,8 @@ function projectionToProjectInternal(
     simpleKeys?: boolean
 ): Record<string, unknown>
 {
-    if( Array.isArray( projection ) )
+    if( Array.isArray( projection ))
     {
-        // @ts-ignore
         return projection.map( item =>
         {
             if( item )
@@ -284,16 +533,21 @@ function projectionToProjectInternal(
             }
 
             return item;
-        });
+        }) as unknown as Record<string, unknown>;
     }
 
     const result: Document = {};
+    const record = ( projection || {}) as Record<string, any>;
 
-    for( const [ key, value ] of Object.entries( projection || {} ) )
+    for( const key in record )
     {
+        if( !Object.prototype.hasOwnProperty.call( record, key )){ continue }
+
+        const value = record[key];
+
         if( key.startsWith( '$' ) && prefixKeys ){ throw new Error( 'Projection key cannot start with "$"' ) }
 
-        if( key.startsWith( '$' ) )
+        if( key.startsWith( '$' ))
         {
             result[key] = projectionToProjectInternal( value, prefix, false, fullPath );
         }
@@ -303,10 +557,14 @@ function projectionToProjectInternal(
             const keyFullPath = fullPath ? fullPath + '.' + key : key;
             let projectedValue: any;
 
-            switch( typeof value )
+            switch ( typeof value )
             {
                 case 'number':
                     projectedValue = ( value === 0 ) ? 0 : '$' + keyFullPath;
+                    break;
+
+                case 'boolean':
+                    projectedValue = value ? '$' + keyFullPath : 0;
                     break;
 
                 case 'string':
@@ -323,7 +581,16 @@ function projectionToProjectInternal(
 
             if( simpleKeys )
             {
-                objectSet( result, ( prefixKeys ? prefixedKey : key ).split( '.' ), projectedValue );
+                const targetKey = prefixKeys ? prefixedKey : key;
+
+                if( targetKey.includes( '.' ))
+                {
+                    objectSet( result, targetKey.split( '.' ), projectedValue );
+                }
+                else
+                {
+                    result[targetKey] = projectedValue;
+                }
             }
             else
             {
@@ -350,7 +617,7 @@ export function projectionToProject( projection: FindOptions['projection'] = {},
  * @param paths
  * @param parentID
  */
-export function propertyModelUpdateParams( paths: { path: string, array: boolean }[], parentID: any, ancestorIds?: any[] )
+export function propertyModelUpdateParams( paths: { path : string, array : boolean }[], parentID: any, ancestorIds?: any[])
 {
     let parentPath: string | undefined = paths.slice( 0, paths.length - 1 ).map( p => p.path ).join( '.' );
     parentPath = parentPath !== '' ? parentPath + '.' : undefined;
@@ -381,14 +648,14 @@ export function propertyModelUpdateParams( paths: { path: string, array: boolean
 
                 let segmentRest = paths.slice( i + 1, nextArrayOrEnd ).map( p => p.path ).join( '.' );
                 segmentRest = segmentRest !== '' ? segmentRest + '.' : '';
-                arrayFilters.push({ [`path${i}.${segmentRest}id`]: ancestorIds[ancestorIdx] });
+                arrayFilters.push({ [`path${i}.${segmentRest}id`] : ancestorIds[ancestorIdx] });
                 ancestorIdx++;
             }
             else
             {
                 let pathRest = paths.slice( i + 1, paths.length - 1 ).map( p => p.path ).join( '.' );
                 pathRest = pathRest !== '' ? pathRest + '.' : '';
-                arrayFilters.push({ [`path${i}.${pathRest}id`]: parentID });
+                arrayFilters.push({ [`path${i}.${pathRest}id`] : parentID });
             }
         }
     }
@@ -396,7 +663,11 @@ export function propertyModelUpdateParams( paths: { path: string, array: boolean
     return { parentIDPath, updatePath, arrayFilters };
 }
 
-export function propertyModelTargetUpdateParams( paths: { path: string, array: boolean }[], targetIdCondition: any ): { updatePrefix: string, arrayFilters?: Document[] }
+export function propertyModelTargetUpdateParams(
+    paths: { path : string, array : boolean }[],
+    targetIdCondition: any,
+    extraEntryConditions?: Record<string, unknown>
+): { updatePrefix : string, arrayFilters? : Document[] }
 {
     const leaf = paths[paths.length - 1];
 
@@ -404,10 +675,19 @@ export function propertyModelTargetUpdateParams( paths: { path: string, array: b
     {
         const ancestorPrefix = paths.slice( 0, -1 ).map( p => p.path + ( p.array ? '.$[]' : '' )).join( '.' );
         const updatePrefix = ( ancestorPrefix ? ancestorPrefix + '.' : '' ) + leaf.path + '.$[entry]';
+        const entryFilter: Document = { 'entry.id' : targetIdCondition };
+
+        if( extraEntryConditions )
+        {
+            for( const [ k, v ] of Object.entries( extraEntryConditions ))
+            {
+                entryFilter[`entry.${k}`] = v;
+            }
+        }
 
         return {
             updatePrefix,
-            arrayFilters: [{ 'entry.id': targetIdCondition }]
+            arrayFilters : [ entryFilter ]
         };
     }
 
@@ -416,29 +696,32 @@ export function propertyModelTargetUpdateParams( paths: { path: string, array: b
     if( lastArrayIdx === -1 )
     {
         return {
-            updatePrefix: paths.map( p => p.path ).join( '.' )
+            updatePrefix : paths.map( p => p.path ).join( '.' )
         };
     }
 
     const prefixParts = paths.map(( p, idx ) =>
     {
-        if( idx < lastArrayIdx )
-        {
-            return p.path + ( p.array ? '.$[]' : '' );
-        }
+        if( idx < lastArrayIdx ){ return p.path + ( p.array ? '.$[]' : '' ) }
 
-        if( idx === lastArrayIdx )
-        {
-            return p.path + '.$[entry]';
-        }
+        if( idx === lastArrayIdx ){ return p.path + '.$[entry]' }
 
         return p.path;
     });
 
     const tailPath = paths.slice( lastArrayIdx + 1 ).map( p => p.path ).join( '.' );
+    const entryFilter: Document = { [`entry.${tailPath}.id`] : targetIdCondition };
+
+    if( extraEntryConditions )
+    {
+        for( const [ k, v ] of Object.entries( extraEntryConditions ))
+        {
+            entryFilter[`entry.${tailPath}.${k}`] = v;
+        }
+    }
 
     return {
-        updatePrefix: prefixParts.join( '.' ),
-        arrayFilters: [{ [`entry.${tailPath}.id`]: targetIdCondition }]
+        updatePrefix : prefixParts.join( '.' ),
+        arrayFilters : [ entryFilter ]
     };
 }

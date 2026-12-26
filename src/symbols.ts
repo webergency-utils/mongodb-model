@@ -11,6 +11,7 @@ export const RESOLVED_ACCESS = Symbol( 'RESOLVED_ACCESS' );
 export const RESOLVED_SESSION = Symbol( 'RESOLVED_SESSION' );
 export const INCLUDE_DELETED = Symbol( 'INCLUDE_DELETED' );
 export const GET_MANAGED_INDEXES = Symbol( 'GET_MANAGED_INDEXES' );
-
-
+export const GET_CURSOR_SECRET = Symbol( 'GET_CURSOR_SECRET' );
+export const GET_ANCESTORS = Symbol( 'GET_ANCESTORS' );
+export const GET_DISCRIMINATOR = Symbol( 'GET_DISCRIMINATOR' );
 

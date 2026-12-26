@@ -3,13 +3,15 @@ import { AbstractModel } from '../model.js';
 import { AbstractModels } from '../models.js';
 import { AbstractPropertyModel } from '../property-model.js';
 import { GET_OBSERVABILITY_OPTIONS } from '../symbols.js';
-import type
+import
 {
-    ModelCacheEvent,
-    ModelErrorEvent,
-    ModelMutationEvent,
-    ModelQueryEvent,
-    ModelSlowQueryEvent
+    ModelEventEmitter,
+    dispatchObservabilityEvent,
+    type ModelCacheEvent,
+    type ModelErrorEvent,
+    type ModelMutationEvent,
+    type ModelQueryEvent,
+    type ModelSlowQueryEvent
 }
 from '../events.js';
 import type { ModelsOptions, MongoPropertyDocument, MongoRootDocument, ObservabilityConfig } from '../types/external.js';
@@ -1094,6 +1096,28 @@ describe( 'Observability query context, selective operations & internal pre-quer
 
         expect( errors.length ).toBeGreaterThanOrEqual( 18 );
         expect( mutations.some( m => m.operation === 'updateOne' && m.matchedCount === 0 ) ).toBe( true );
+
+        // Verify dispatchObservabilityEvent invokes modelsOptions callbacks when model-level options is undefined
+        const emitter = new ModelEventEmitter();
+        const onQueryModels = vi.fn();
+        const onSlowQueryModels = vi.fn();
+
+        dispatchObservabilityEvent(
+            'query',
+            {
+                collection  : 'users',
+                model       : 'UserModel',
+                operation   : 'get',
+                duration    : 5,
+                timestamp   : Date.now()
+            },
+            emitter,
+            { [GET_OBSERVABILITY_OPTIONS]: () => ({ slowQueryMs: 0, onQuery: onQueryModels, onSlowQuery: onSlowQueryModels }) },
+            undefined
+        );
+
+        expect( onQueryModels ).toHaveBeenCalledOnce();
+        expect( onSlowQueryModels ).toHaveBeenCalledOnce();
 
         await models.shutdown();
     });

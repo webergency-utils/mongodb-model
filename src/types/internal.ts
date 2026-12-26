@@ -4,12 +4,12 @@ import { AbstractModelConverter, AbstractModelProperties, AbstractModelSmartFilt
 export type FirstParameter<T> = T extends ( arg: infer P ) => any ? P : never;
 export type PublicMethodNames<T> = { [K in keyof T]: T[K] extends Function ? K : never }[keyof T];
 
-export type AsyncSmartFilterMethod = ( params: any ) => Promise<{ pipeline: Document[] | null, filter: Document | null }>
-export type SyncSmartFilterMethod = ( params: any ) => { pipeline: Document[] | null, filter: Document | null }
+export type AsyncSmartFilterMethod = ( params: any ) => Promise<{ pipeline : Document[] | null, filter : Document | null }>;
+export type SyncSmartFilterMethod = ( params: any ) => { pipeline : Document[] | null, filter : Document | null };
 export type SmartFilterMethod = AsyncSmartFilterMethod | SyncSmartFilterMethod;
 
-export type AsyncComputedPropertyMethod = ( params: any ) => Promise<{ fields: Document | null, pipeline: Document[] | null }>;
-export type SyncComputedPropertyMethod = ( params: any ) => { fields: Document | null, pipeline: Document[] | null };
+export type AsyncComputedPropertyMethod = ( params: any ) => Promise<{ fields : Document | null, pipeline : Document[] | null }>;
+export type SyncComputedPropertyMethod = ( params: any ) => { fields : Document | null, pipeline : Document[] | null };
 export type ComputedPropertyMethod = AsyncComputedPropertyMethod | SyncComputedPropertyMethod;
 
 export type AbstractModelFromConverter
@@ -17,25 +17,25 @@ export type AbstractModelFromConverter
     DBE extends Document,
     T
 >
-=
-( data: T ) => ( Omit<DBE, '_id'> & { _id?: DBE['_id'] }) | ( Promise<Omit<DBE, '_id'> & { _id?: DBE['_id'] }> );
+    =
+        ( data: T ) => ( Omit<DBE, '_id'> & { _id? : DBE['_id'] }) | ( Promise<Omit<DBE, '_id'> & { _id? : DBE['_id'] }> );
 
 export type AbstractConverterOptions
 <
     DBE extends Document,
     ComputedProperties extends AbstractModelProperties<any> = never
 >
-=
-{
-    converter           : AbstractModelConverter<DBE>
-    projection?         : FindOptions['projection']
-    computedProperties? : ComputedPropertiesParam<ComputedProperties>
-}
+    =
+        {
+            converter           : AbstractModelConverter<DBE>
+            projection?         : FindOptions['projection']
+            computedProperties? : ComputedPropertiesParam<ComputedProperties>
+        };
 
 export type ComputedPropertiesParam<T extends AbstractModelProperties<any>> =
     ( keyof T )[]
-    | ( ( ...args: any ) => ( keyof T )[] )
-    | { [K in keyof T]?: FirstParameter<T[K]> }
+    | (( ...args: any ) => ( keyof T )[])
+    | { [K in keyof T]?: FirstParameter<T[K]> };
 
 export type TypeMap<T extends any[]> = T extends [ infer U, ...infer Rest ]
     ? [ AbstractModelSmartFilters<U>, ...TypeMap<Rest> ]
@@ -54,8 +54,8 @@ export type ExpandPaths<T, Prefix extends string = ''> = FilterUndefined<T exten
                 [K in keyof T]:
                 K extends string
                     ? T[K] extends object
-                    ? `${Prefix}${K}` | ExpandPaths<T[K], `${Prefix}${K}.`>
-                    : `${Prefix}${K}`
+                        ? `${Prefix}${K}` | ExpandPaths<T[K], `${Prefix}${K}.`>
+                        : `${Prefix}${K}`
                     : never
             }[keyof T]
             : never>;

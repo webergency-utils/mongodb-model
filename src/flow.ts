@@ -19,7 +19,7 @@ export function flowSet( key: string, value: unknown )
     Flow.set( key, value );
 }
 
-export function flowExecute<T>( callback: () => T | Promise<T>, scope: object, freeze: boolean | { exit?: boolean, freeze?: boolean } = true ): Promise<T>
+export function flowExecute<T>( callback: () => T | Promise<T>, scope: object, freeze: boolean | { exit? : boolean, freeze? : boolean } = true ): Promise<T>
 {
     return Flow.execute( callback, scope, freeze );
 }
@@ -33,10 +33,7 @@ export function registerTransactionPostCommit( callback: () => void | Promise<vo
 {
     const set = flowGet<Set<() => void | Promise<void>> | undefined>( TRANSACTION_POST_COMMIT_KEY );
 
-    if( !set )
-    {
-        return false;
-    }
+    if( !set ){ return false }
 
     set.add( callback );
 

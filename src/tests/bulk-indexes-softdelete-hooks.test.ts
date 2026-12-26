@@ -754,6 +754,7 @@ describe( 'Timestamps, Soft Delete, Upsert, Distinct, Hooks, Indexes & BulkWrite
                 { update: { id: 'item-1', update: { title: 'Updated' } } },
                 { updateOne: { filter: { title: 'Updated' }, update: { tag: 'v1' } } },
                 { updateMany: { filter: [ 'item-1' ], update: { tag: 'v2' } } },
+                { upsert: { parentID: 'u-1', filter: { title: 'Updated' }, update: { tag: 'upserted-existing' } } },
                 { delete: { id: 'item-1' } },
                 { deleteOne: { filter: { title: 'Updated' } } },
                 { deleteMany: { filter: [ 'item-1' ] } }
@@ -761,9 +762,67 @@ describe( 'Timestamps, Soft Delete, Upsert, Distinct, Hooks, Indexes & BulkWrite
 
             expect( res.insertedCount ).toBe( 1 );
             expect( res.insertedIds ).toEqual([ 'item-new' ]);
-            expect( res.matchedCount ).toBe( 3 );
-            expect( res.modifiedCount ).toBe( 3 );
+            expect( res.matchedCount ).toBe( 4 );
+            expect( res.modifiedCount ).toBe( 4 );
             expect( res.deletedCount ).toBe( 3 );
+        });
+
+        it( 'supports upsert insertion with explicit id and updateMany.expectedVersion in PropertyModel.bulkWrite, plus boolean softDelete initialization on create', async() =>
+        {
+            const { collection, spies, cursor } = createCollectionMock([{ _id: 'u-1', id: 'item-1', name: 'Alice', title: 'Item 1' }]);
+            const models = new TestModels();
+            const users = defineModel<UserDBE, UserDTO>( models, collection,
+            {
+                softDelete  : true,
+                converters  :
+                {
+                    dto : { converter: dbe => ({ id: dbe._id, name: dbe.name }) }
+                }
+            });
+            const items = definePropertyModel<UserDBE, ItemDBE, ItemDTO>( models, collection,
+            {
+                path        : 'items[]',
+                softDelete  : true,
+                versioning  : true,
+                converters  :
+                {
+                    dto : { converter: dbe => ({ id: dbe.id, title: dbe.title }) }
+                }
+            });
+
+            // 1. Boolean softDelete field ('deleted') initializes to false on create, createMany, and bulkWrite
+            await users.create({ name: 'Bob' }, 'u-bob' );
+            expect( spies.insertOne.mock.calls[0][0].deleted ).toBe( false );
+
+            await users.createMany([{ name: 'Charlie' }], [ 'u-charlie' ]);
+            expect( spies.insertMany.mock.calls[0][0][0].deleted ).toBe( false );
+
+            await users.bulkWrite([
+                { create: { data: { name: 'Dave' }, id: 'u-dave' } },
+                { upsert: { filter: { name: 'Eve' }, update: { $set: { role: 'guest' } } } }
+            ]);
+            expect( spies.bulkWrite.mock.calls[0][0][0].insertOne.document.deleted ).toBe( false );
+            expect( spies.bulkWrite.mock.calls[0][0][1].updateOne.update.$setOnInsert.deleted ).toBe( false );
+
+            // 2. PropertyModel.bulkWrite upsert when no subdoc matches (inserts with explicit id)
+            spies.aggregate
+                .mockImplementationOnce(() => cursor([]))
+                .mockImplementationOnce(() => cursor([{ _id: 'u-1', name: 'Alice' }]));
+
+            const upsertBulkRes = await items.bulkWrite([
+                { upsert: { parentID: 'u-1', filter: { title: 'Brand New' }, update: { $set: { tag: 'new' } }, id: 'item-upserted-1' } }
+            ]);
+
+            expect( upsertBulkRes.upsertedCount ).toBe( 1 );
+            expect( upsertBulkRes.upsertedIds ).toEqual({ 0: 'item-upserted-1' });
+            expect( spies.updateOne.mock.calls.at( -1 )?.[1]?.$push?.items?.deleted ).toBe( false );
+
+            // 3. PropertyModel.bulkWrite updateMany forwards op.updateMany.expectedVersion
+            spies.aggregate.mockImplementationOnce(() => cursor([]));
+
+            await expect( items.bulkWrite([
+                { updateMany: { filter: [ 'item-1' ], update: { title: 'Stale' }, expectedVersion: 99 } }
+            ])).rejects.toThrow( 'Version conflict for item-1 (expected version 99)' );
         });
     });
 

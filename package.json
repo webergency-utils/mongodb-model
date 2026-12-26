@@ -1,58 +1,82 @@
 {
   "name": "@webergency-utils/mongodb-model",
   "version": "0.0.1",
+  "type": "module",
+  "sideEffects": false,
   "description": "Type-safe MongoDB model abstraction",
   "author": "radixxko",
   "license": "MIT",
-  "main": "dist/index.js",
-  "module": "dist/esm/index.js",
+  "engines": {
+    "node": ">=22.24.0"
+  },
+  "main": "dist/index.cjs",
+  "module": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {
     ".": {
       "import": {
-        "types": "./dist/esm/index.d.ts",
-        "default": "./dist/esm/index.js"
-      },
-      "require": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
       }
     }
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "files": [
     "dist/**/*"
   ],
   "scripts": {
-    "test": "vitest run",
-    "test:integration": "vitest run --config vitest.integration.config.ts",
-    "coverage": "vitest run --config vitest.coverage.config.ts --coverage",
-    "coverage:unit": "vitest run --coverage",
-    "fuzz": "jazzer fuzz_index.cjs",
-    "clean": "rm -rf ./dist/*",
-    "build": "npm run clean && tsc && tsc -p tsconfig.esm.json && echo '{\"type\":\"module\"}' > dist/esm/package.json",
+    "lint": "eslint .",
+    "typecheck": "tsc -p tsconfig.typecheck.json --noEmit",
     "typecheck:example": "tsc -p example/tsconfig.json",
-    "version": "npm run build && npm publish --access public"
-  },
-  "publishConfig": {
-    "access": "public"
+    "test": "npm run build && vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "coverage": "npm run build && vitest run --config vitest.coverage.config.ts --coverage",
+    "coverage:unit": "npm run build && vitest run --coverage",
+    "fuzz": "npm run build && jazzer fuzz_index.cjs",
+    "clean": "rm -rf ./dist",
+    "reset": "npm run clean && rm -rf node_modules package-lock.json && npm i",
+    "build": "npm run clean && tsup",
+    "commit": "node -e \"const version = require('./package.json').version.trim(); require('child_process').execSync('git add . && git commit -m \\\"Version ' + version + '\\\"');\"",
+    "version": "npm run build && npm publish --access public && npm run commit && git push"
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/webergency-utils/mongodb-model.git"
   },
+  "bugs": {
+    "url": "https://github.com/webergency-utils/mongodb-model/issues"
+  },
+  "homepage": "https://github.com/webergency-utils/mongodb-model#readme",
   "dependencies": {
     "@liqd-js/flow": "^1.5.0",
     "@webergency-utils/aggregator": "^0.0.4",
     "@webergency-utils/mongodb-query-optimizer": "^0.2.1",
     "@webergency-utils/object-hash": "^1.1.2",
-    "mongodb": "^7.7.0",
+    "mongodb": "^8.0.0"
+  },
+  "optionalDependencies": {
     "snappy": "^7.4.3"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@jazzer.js/core": "^4.0.0",
-    "@types/node": "^26.6.5",
-    "@vitest/coverage-v8": "^5.0.5",
-    "typescript": "^7.0.2",
-    "vitest": "^5.0.5"
+    "@stylistic/eslint-plugin": "^5.10.0",
+    "@types/node": "^26.1.1",
+    "@vitest/coverage-v8": "^5.0.0",
+    "eslint": "^10.4.1",
+    "tsup": "^9.0.0",
+    "typescript": "~5.7.0",
+    "typescript-eslint": "^8.60.0",
+    "vitest": "^5.0.0"
+  },
+  "overrides": {
+    "esbuild": "^0.28.1",
+    "nanoid": "^3.3.18"
   }
 }
