@@ -61,21 +61,21 @@ describe('objectHash', () =>
     it('should stringify RegExp', () =>
     {
         const obj = new RegExp('tes.*t', 'i');
-        const expected = '/tes.*t/i';
+        const expected = 'RegExp(6:tes.*t,i)';
         assert.equal( objectHash( obj, { sort: true, alg: 'plain' } ), expected, 'RegExp not correctly stringified' );
     });
 
     it('should stringify Set', () =>
     {
         const obj = new Set([3, 1, 2]);
-        const expected = 'Set(1,2,3)';
+        const expected = 'Set{1:1,1:2,1:3}';
         assert.equal( objectHash( obj, { sort: true, alg: 'plain' } ), expected, 'Set not correctly stringified' );
     });
 
     it('should stringify Map', () =>
     {
         const obj = new Map([['a', 1], ['b', 2]]);
-        const expected = 'Map("a":1,"b":2)';
+        const expected = 'Map{10:3:"a"=>1:1,10:3:"b"=>1:2}';
         assert.equal( objectHash( obj, { sort: true, alg: 'plain' } ), expected, 'Map not correctly stringified' );
     });
 

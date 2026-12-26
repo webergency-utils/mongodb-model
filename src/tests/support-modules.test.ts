@@ -144,7 +144,85 @@ describe( 'flow', () =>
         {
             flowSet( 'k', 1 );
             expect( flowGet( 'k' ) ).toBe( 1 );
+            expect( flowGet( 'missing', 'fallback' ) ).toBe( 'fallback' );
         }, {});
+    });
+
+    test( 'flowExecute inherits nested scopes and supports exit isolation', async() =>
+    {
+        await flowExecute( async() =>
+        {
+            await flowExecute( async() =>
+            {
+                expect( flowGet( 'outer' ) ).toBe( 'yes' );
+                expect( flowGet( 'inner' ) ).toBe( 42 );
+            }, { inner: 42 });
+
+            await flowExecute( async() =>
+            {
+                expect( flowGet( 'outer' ) ).toBeUndefined();
+                expect( flowGet( 'isolated' ) ).toBe( true );
+            }, { isolated: true }, { exit: true });
+
+            expect( flowGet( 'outer' ) ).toBe( 'yes' );
+            expect( flowGet( 'inner' ) ).toBeUndefined();
+        }, { outer: 'yes' });
+    });
+
+    test( 'flowSet respects frozen keys and allows updating unfrozen keys', async() =>
+    {
+        expect( flowSet( 'outside', 1 ) ).toBe( false );
+
+        await flowExecute( () =>
+        {
+            const frozenObj = { a: 1 };
+
+            expect( flowSet( 'f', frozenObj, true ) ).toBe( true );
+            expect( Object.isFrozen( frozenObj ) ).toBe( true );
+            expect( flowSet( 'f', { a: 2 } ) ).toBe( false );
+            expect( flowGet( 'f' ) ).toEqual({ a: 1 });
+
+            expect( flowSet( 'm', { a: 1 }, false ) ).toBe( true );
+            expect( flowSet( 'm', { a: 2 }, false ) ).toBe( true );
+            expect( flowGet( 'm' ) ).toEqual({ a: 2 });
+        }, {}, { freeze: false });
+    });
+
+    test( 'flowExecute propagates sync throws and async rejections', async() =>
+    {
+        await expect( flowExecute( () => { throw new Error( 'sync-boom' ) }, {}) ).rejects.toThrow( 'sync-boom' );
+        await expect( flowExecute( async() => { throw new Error( 'async-boom' ) }, {}) ).rejects.toThrow( 'async-boom' );
+    });
+
+    test( 'flowGet and flowSet fall back to globalThis.LIQDJS_FLOW when no AsyncLocalStorage scope is active', () =>
+    {
+        const prev = ( globalThis as any ).LIQDJS_FLOW;
+        const backing = new Map<string, unknown>();
+
+        ( globalThis as any ).LIQDJS_FLOW =
+        {
+            started : true,
+            get     : ( key: string ) => backing.get( key ),
+            set     : ( key: string, value: unknown ) => { backing.set( key, value ); return true }
+        };
+
+        try
+        {
+            expect( flowSet( 'legacyKey', 'legacyVal' ) ).toBe( true );
+            expect( flowGet( 'legacyKey' ) ).toBe( 'legacyVal' );
+            expect( flowGet( 'missingLegacy', 'fb' ) ).toBe( 'fb' );
+        }
+        finally
+        {
+            if( prev === undefined )
+            {
+                delete ( globalThis as any ).LIQDJS_FLOW;
+            }
+            else
+            {
+                ( globalThis as any ).LIQDJS_FLOW = prev;
+            }
+        }
     });
 
     test( 'flowStart runs callback', async() =>

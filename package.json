@@ -54,29 +54,31 @@
   },
   "homepage": "https://github.com/webergency-utils/mongodb-model#readme",
   "dependencies": {
-    "@liqd-js/flow": "^1.5.0",
-    "@webergency-utils/aggregator": "^0.0.4",
-    "@webergency-utils/mongodb-query-optimizer": "^0.2.1",
-    "@webergency-utils/object-hash": "^1.1.2",
+    "@webergency-utils/aggregator": "^0.1.0",
+    "@webergency-utils/mongodb-query-optimizer": "^0.4.1",
+    "@webergency-utils/object-hash": "^1.3.0",
     "mongodb": "^8.0.0"
   },
   "optionalDependencies": {
-    "snappy": "^7.4.3"
+    "snappy": "^7.4.4"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@jazzer.js/core": "^4.0.0",
-    "@stylistic/eslint-plugin": "^5.10.0",
-    "@types/node": "^26.1.1",
-    "@vitest/coverage-v8": "^5.0.0",
-    "eslint": "^10.4.1",
+    "@stylistic/eslint-plugin": "^6.1.1",
+    "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.2",
+    "eslint": "^10.17.0",
     "tsup": "^9.0.0",
-    "typescript": "~5.7.0",
-    "typescript-eslint": "^8.60.0",
-    "vitest": "^5.0.0"
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.77.0",
+    "vitest": "^5.1.2"
   },
   "overrides": {
+    "cross-spawn": "^8.0.0",
     "esbuild": "^0.28.1",
-    "nanoid": "^3.3.18"
+    "nanoid": "^3.3.18",
+    "semver": "^7.8.6",
+    "tar": "^8.2.1"
   }
 }

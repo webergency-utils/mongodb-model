@@ -2818,7 +2818,7 @@ export abstract class AbstractBaseModel
 
             let emitted = false;
 
-            for await ( const dbe of cursorDocs )
+            for await( const dbe of cursorDocs )
             {
                 if( !emitted )
                 {
@@ -3764,7 +3764,7 @@ export abstract class AbstractBaseModel
             {
                 try
                 {
-                    for await ( const doc of rawWatch )
+                    for await( const doc of rawWatch )
                     {
                         if( isClosed()){ break }
 
