@@ -5,8 +5,7 @@ import
     Collection,
     Document,
     Filter,
-    FindOptions,
-    ObjectId
+    FindOptions
 }
     from 'mongodb';
 import Aggregator from '@webergency-utils/aggregator';
@@ -38,6 +37,8 @@ import
 }
     from './events.js';
 import { flowGet, getActiveSession, registerTransactionPostCommit } from './flow.js';
+import { hydrateModelRelations } from './model-helpers/relations.js';
+import { executeSyncIndexes, executeSyncValidator, resolveModelJsonSchemaWithSiblings } from './model-helpers/schema-sync.js';
 import { Benchmark } from './helpers/benchmark.js';
 import
 {
@@ -88,12 +89,10 @@ import
     normalizeGetManyOptions,
     normalizeGetOptions,
     normalizeModelIndexes,
-    normalizePopulateSpecs,
     resolveAuditConfig,
     resolveCollationOption,
     resolveDiscriminatorConfig,
     resolveIdConfig,
-    resolveModelJsonSchema,
     resolveRetryConfig,
     resolveSoftDeleteConfig,
     resolveTimestampsConfig,
@@ -1205,226 +1204,15 @@ export abstract class AbstractBaseModel
         options?: { access? : string | false, includeDeleted? : boolean, context? : Record<string, unknown>, traceID? : string, session? : ClientSession }
     ): Promise<T[]>
     {
-        if( !populate || !this._relations || items.length === 0 ){ return items }
-
-        const specs = normalizePopulateSpecs( populate );
-
-        if( specs.length === 0 ){ return items }
-
-        const validItems = items.filter(( item ): item is NonNullable<T> => item !== null && item !== undefined && typeof item === 'object' );
-
-        if( validItems.length === 0 ){ return items }
-
-        for( const spec of specs )
-        {
-            const relName = spec.path;
-            const def = this._relations[relName];
-
-            if( !def ){ continue }
-
-            const rawTarget = typeof def.model === 'function' ? def.model() : def.model;
-            const targetModel = typeof rawTarget === 'string' ? this._models.getModel( rawTarget ) : rawTarget;
-
-            if( !targetModel ){ continue }
-
-            const conversion = spec.as ?? def.as ?? 'dto';
-            const includeDeleted = spec.includeDeleted ?? def.includeDeleted ?? options?.includeDeleted;
-            const foreignField = def.foreignField ?? '_id';
-            const relAccess = ( spec as any ).access !== undefined
-                ? ( spec as any ).access
-                : ( def.access !== undefined ? def.access : ( options?.access === false ? false : undefined ));
-
-            if( foreignField !== '_id' && foreignField !== 'id' )
+        return hydrateModelRelations(
             {
-                const localField = ( def.localField as string | undefined ) ?? 'id';
-                const getLocalVal = ( item: any ) => def.localField ? item[localField] : ( item[localField] ?? item._id );
-                const uniqueLocalVals = Array.from( new Set( validItems.map( getLocalVal ).filter( v => v !== undefined && v !== null )));
-                const isSingle = Boolean( def.type === 'one' || def.justOne );
-
-                if( uniqueLocalVals.length > 0 )
-                {
-                    const queryVals: any[] = [];
-
-                    for( const val of uniqueLocalVals )
-                    {
-                        queryVals.push( val );
-
-                        if( typeof val === 'string' && /^[0-9a-fA-F]{24}$/.test( val ))
-                        {
-                            queryVals.push( new ObjectId( val ));
-                        }
-                        else if( isLibraryObjectId( val ) || isForeignObjectIdLike( val ))
-                        {
-                            queryVals.push( String( val ));
-                        }
-                    }
-
-                    const relatedList = await targetModel.list(
-                        {
-                            filter   : { [foreignField] : { $in : queryVals } },
-                            limit    : 0,
-                            includeDeleted,
-                            populate : spec.populate,
-                            access   : relAccess,
-                            context  : options?.context,
-                            traceID  : options?.traceID,
-                            session  : options?.session
-                        },
-                        conversion as any
-                    );
-
-                    let fkById: Map<string, any> | undefined;
-
-                    if(
-                        relatedList.length > 0
-                        && relatedList.every( r => ( r as any )?.[foreignField] === undefined )
-                        && ( targetModel as any ).converters?.dbe
-                    )
-                    {
-                        const rawDocs = await targetModel.list(
-                            {
-                                filter     : { [foreignField] : { $in : queryVals } },
-                                projection : { _id : 1, id : 1, [foreignField] : 1 },
-                                limit      : 0,
-                                includeDeleted,
-                                access     : relAccess,
-                                context    : options?.context,
-                                traceID    : options?.traceID,
-                                session    : options?.session
-                            },
-                            'dbe' as any
-                        );
-
-                        fkById = new Map<string, any>();
-
-                        for( const rawDoc of rawDocs )
-                        {
-                            const rawDocId = ( rawDoc as any )?._id ?? ( rawDoc as any )?.id;
-
-                            if( rawDocId !== undefined && rawDocId !== null )
-                            {
-                                const normKey = String(
-                                    typeof ( targetModel as any ).dtoID === 'function'
-                                        ? ( targetModel as any ).dtoID( rawDocId )
-                                        : rawDocId
-                                );
-
-                                fkById.set( normKey, ( rawDoc as any )?.[foreignField]);
-                            }
-                        }
-                    }
-
-                    const grouped = new Map<string, any[]>();
-
-                    for( const relItem of relatedList )
-                    {
-                        const relId = ( relItem as any )?.id ?? ( relItem as any )?._id;
-                        const fkVal = ( relItem as any )?.[foreignField]
-                            ?? ( fkById && relId !== undefined ? fkById.get( String( relId )) : undefined );
-
-                        if( fkVal === undefined || fkVal === null ){ continue }
-
-                        for( const k of ( Array.isArray( fkVal ) ? fkVal : [ fkVal ]))
-                        {
-                            const key = String( k );
-                            const bucket = grouped.get( key ) ?? [];
-
-                            bucket.push( relItem );
-                            grouped.set( key, bucket );
-                        }
-                    }
-
-                    for( const item of validItems )
-                    {
-                        const matches = grouped.get( String( getLocalVal( item ))) ?? [];
-
-                        ( item as any )[relName] = isSingle ? ( matches[0] ?? null ) : matches;
-                    }
-                }
-                else
-                {
-                    for( const item of validItems )
-                    {
-                        ( item as any )[relName] = isSingle ? null : [];
-                    }
-                }
-
-                continue;
-            }
-
-            const resolveLocalField = ( item: Record<string, any> ): string =>
-            {
-                if( def.localField ){ return def.localField as string }
-
-                if( `${relName}Id` in item ){ return `${relName}Id` }
-
-                if( `${relName}Ids` in item ){ return `${relName}Ids` }
-
-                if( `${relName}_id` in item ){ return `${relName}_id` }
-
-                return relName;
-            };
-
-            const normId = ( v: unknown ) => String( typeof ( targetModel as any ).dtoID === 'function' ? ( targetModel as any ).dtoID( v ) : v );
-            const idMap = new Map<string, any>();
-
-            for( const item of validItems )
-            {
-                const rawVal = ( item as any )[resolveLocalField( item as Record<string, any> )];
-
-                for( const v of ( Array.isArray( rawVal ) ? rawVal : [ rawVal ]))
-                {
-                    if( v !== undefined && v !== null )
-                    {
-                        idMap.set( normId( v ), v );
-                    }
-                }
-            }
-
-            const uniqueIds = Array.from( idMap.values());
-            const uniqueNormKeys = Array.from( idMap.keys());
-            const fetched = uniqueIds.length > 0
-                ? await targetModel.getMany( uniqueIds,
-                    {
-                        as       : conversion as any,
-                        includeDeleted,
-                        populate : spec.populate,
-                        access   : relAccess,
-                        context  : options?.context,
-                        traceID  : options?.traceID,
-                        session  : options?.session
-                    })
-                : [];
-
-            const byId = new Map<string, any>();
-
-            for( let i = 0; i < uniqueNormKeys.length; i++ )
-            {
-                if( fetched[i] !== null && fetched[i] !== undefined )
-                {
-                    byId.set( uniqueNormKeys[i], fetched[i]);
-                }
-            }
-
-            for( const item of validItems )
-            {
-                const rawVal = ( item as any )[resolveLocalField( item as Record<string, any> )];
-                const isMany = def.type === 'many' || ( def.type === undefined && !def.justOne && Array.isArray( rawVal ));
-
-                if( isMany )
-                {
-                    const list = Array.isArray( rawVal ) ? rawVal : ( rawVal !== undefined && rawVal !== null ? [ rawVal ] : []);
-
-                    ( item as any )[relName] = list.filter( v => v !== undefined && v !== null ).map( v => byId.get( normId( v ))).filter( Boolean );
-                }
-                else
-                {
-                    ( item as any )[relName] = ( rawVal !== undefined && rawVal !== null && byId.get( normId( rawVal ))) || null;
-                }
-            }
-        }
-
-        return items;
+                relations : this._relations,
+                getModel  : ( name: string ) => this._models.getModel( name )
+            },
+            items,
+            populate,
+            options
+        );
     }
 
     protected _softDeleteFilter( includeDeleted?: boolean ): Document | undefined
@@ -1618,372 +1406,45 @@ export abstract class AbstractBaseModel
 
     async syncIndexes( options?: ModelSyncIndexesOptions ): Promise<ModelSyncIndexesResult>
     {
-        return this.runOperation( async() =>
-        {
-            const created: string[] = [];
-            const dropped: string[] = [];
-            const unchanged: string[] = [];
-            const siblingModels = ( this._models as any )?.getCollectionModels?.( this.collection.collectionName, ( this.collection as any )?.dbName ) as Set<AbstractBaseModel<any, any, any, any>> | undefined;
-            const includeSiblings = ( options as any )?.includeSiblingModels !== false;
-            const managedMap = new Map<string, NormalizedModelIndex>();
-
-            for( const idx of this._indexes )
+        return this.runOperation(() => executeSyncIndexes(
             {
-                if( idx.options.name )
-                {
-                    managedMap.set( idx.options.name, idx );
-                }
-            }
-
-            if( includeSiblings && siblingModels )
-            {
-                for( const sibling of siblingModels )
-                {
-                    for( const idx of sibling[GET_MANAGED_INDEXES]())
-                    {
-                        if( idx.options.name && !managedMap.has( idx.options.name ))
-                        {
-                            managedMap.set( idx.options.name, idx );
-                        }
-                    }
-                }
-            }
-
-            const managed = Array.from( managedMap.values());
-            let existingIndexes: Document[] = [];
-
-            if( typeof ( this.collection as any ).indexes === 'function' )
-            {
-                try
-                {
-                    existingIndexes = await this.collection.indexes( ...this._sessionArg( options?.session )) as Document[];
-                }
-                catch( e: any )
-                {
-                    if( e?.code !== 26 ){ throw e }
-                }
-            }
-
-            const existingByName = new Map<string, Document>();
-
-            for( const idx of existingIndexes )
-            {
-                if( typeof idx.name === 'string' )
-                {
-                    existingByName.set( idx.name, idx );
-                }
-            }
-
-            const allManagedNames = new Set<string>( managed.map( m => m.options.name! ));
-
-            if( siblingModels )
-            {
-                for( const sibling of siblingModels )
-                {
-                    for( const idx of sibling[GET_MANAGED_INDEXES]())
-                    {
-                        if( idx.options.name )
-                        {
-                            allManagedNames.add( idx.options.name );
-                        }
-                    }
-                }
-            }
-
-            const stableJson = ( v: unknown ): string =>
-            {
-                if( v === undefined ){ return 'undefined' }
-
-                if( v === null || typeof v !== 'object' ){ return JSON.stringify( v ) }
-
-                if( Array.isArray( v )){ return '[' + v.map( stableJson ).join( ',' ) + ']' }
-
-                const keys = Object.keys( v as Record<string, unknown> ).sort();
-
-                return '{' + keys.map( k => JSON.stringify( k ) + ':' + stableJson(( v as Record<string, unknown> )[k])).join( ',' ) + '}';
-            };
-
-            const indexMatches = ( existing: Document, target: NormalizedModelIndex ): boolean =>
-            {
-                if( stableJson( existing.key ) !== stableJson( target.key )){ return false }
-
-                if( Boolean( existing.unique ) !== Boolean( target.options.unique )){ return false }
-
-                if( Boolean( existing.sparse ) !== Boolean( target.options.sparse )){ return false }
-
-                if(( existing.expireAfterSeconds ?? undefined ) !== ( target.options.expireAfterSeconds ?? undefined )){ return false }
-
-                if( stableJson( existing.partialFilterExpression ) !== stableJson( target.options.partialFilterExpression )){ return false }
-
-                if( stableJson( existing.collation ) !== stableJson( target.options.collation )){ return false }
-
-                if( stableJson( existing.weights ) !== stableJson( target.options.weights )){ return false }
-
-                if(( existing.default_language ?? undefined ) !== ( target.options.default_language ?? undefined )){ return false }
-
-                if( stableJson( existing.wildcardProjection ) !== stableJson( target.options.wildcardProjection )){ return false }
-
-                return true;
-            };
-
-            if( options?.dropObsolete )
-            {
-                for( const existing of existingIndexes )
-                {
-                    const name = existing.name as string | undefined;
-
-                    if( !name || name === '_id_' ){ continue }
-
-                    const matchingManaged = managed.find( m => m.options.name === name );
-
-                    if( !allManagedNames.has( name ) || ( matchingManaged && !indexMatches( existing, matchingManaged )))
-                    {
-                        if( !options?.dryRun )
-                        {
-                            await this.collection.dropIndex( name, ...this._sessionArg( options?.session ));
-                        }
-
-                        dropped.push( name );
-                        existingByName.delete( name );
-                    }
-                }
-            }
-
-            for( const idx of managed )
-            {
-                const name = idx.options.name!;
-                const existing = existingByName.get( name );
-
-                if( existing && indexMatches( existing, idx ))
-                {
-                    unchanged.push( name );
-                    continue;
-                }
-
-                if( !options?.dryRun )
-                {
-                    if( existing && !indexMatches( existing, idx ) && typeof ( this.collection as any ).dropIndex === 'function' )
-                    {
-                        await this.collection.dropIndex( name, ...this._sessionArg( options?.session ));
-                        dropped.push( name );
-                    }
-
-                    const createOpts = options?.background !== undefined
-                        ? { ...idx.options, background : options.background }
-                        : idx.options;
-
-                    if( typeof ( this.collection as any ).createIndex === 'function' )
-                    {
-                        await this.collection.createIndex( idx.key, this._withSession( createOpts, options?.session ));
-                    }
-                    else if( typeof ( this.collection as any ).createIndexes === 'function' )
-                    {
-                        await this.collection.createIndexes([{ key : idx.key, ...createOpts }], ...this._sessionArg( options?.session ));
-                    }
-                }
-
-                created.push( name );
-            }
-
-            return {
-                collection : this.collection.collectionName,
-                created,
-                dropped,
-                unchanged,
-                existing   : unchanged
-            };
-        });
+                collection    : this.collection,
+                indexes       : this._indexes,
+                siblingModels : ( this._models as any )?.getCollectionModels?.( this.collection.collectionName, ( this.collection as any )?.dbName ),
+                sessionArg    : ( explicitSession?: ClientSession ) => this._sessionArg( explicitSession ),
+                withSession   : <T extends Record<string, any>>( baseOptions: T, explicitSession?: ClientSession ) => this._withSession( baseOptions, explicitSession )
+            },
+            options
+        ));
     }
 
     protected _resolveJsonSchema( options?: ModelSyncValidatorOptions ): ResolvedModelJsonSchema | undefined
     {
-        const overrideSchema = ( options as any )?.jsonSchema as Document | undefined;
-        const resolved = overrideSchema
-            ? {
-                jsonSchema       : overrideSchema,
-                validationLevel  : options?.validationLevel ?? 'strict',
-                validationAction : options?.validationAction ?? 'error'
-            }
-            : resolveModelJsonSchema( this._jsonSchema, this._schema, options );
-        const includeSiblings = Boolean(( options as any )?.includeSiblingModels ) && !this._prefix;
-
-        if( !includeSiblings ){ return resolved }
-
-        const siblingModels = ( this._models as any )?.getCollectionModels?.(
-            this.collection.collectionName,
-            ( this.collection as any )?.dbName
-        ) as Set<AbstractBaseModel<any, any, any, any>> | undefined;
-
-        if( !siblingModels || siblingModels.size === 0 ){ return resolved }
-
-        const mergeSchemaProperties = ( target: Record<string, any>, source: Record<string, any> ): Record<string, any> =>
-        {
-            const out: Record<string, any> = { ...target };
-
-            for( const [ k, v ] of Object.entries( source ))
+        return resolveModelJsonSchemaWithSiblings(
             {
-                const existing = out[k];
-
-                if(
-                    existing && typeof existing === 'object' && !Array.isArray( existing )
-                    && v && typeof v === 'object' && !Array.isArray( v )
-                )
-                {
-                    if( existing.properties && v.properties )
-                    {
-                        out[k] = { ...existing, properties : mergeSchemaProperties( existing.properties, v.properties ) };
-                    }
-                    else if( existing.items?.properties && v.items?.properties )
-                    {
-                        out[k] = {
-                            ...existing,
-                            items : { ...existing.items, properties : mergeSchemaProperties( existing.items.properties, v.items.properties ) }
-                        };
-                    }
-                    else
-                    {
-                        out[k] = v;
-                    }
-                }
-                else
-                {
-                    out[k] = v;
-                }
-            }
-
-            return out;
-        };
-
-        let mergedProps: Record<string, any> = resolved?.jsonSchema?.properties ? { ...resolved.jsonSchema.properties } : {};
-        let hasSiblingProps = false;
-
-        for( const sibling of siblingModels )
-        {
-            if( sibling === ( this as any ) || !sibling._prefix ){ continue }
-
-            const sibResolved = sibling._resolveJsonSchema({ ...options, includeSiblingModels : false } as any );
-
-            if( sibResolved?.jsonSchema?.properties )
-            {
-                mergedProps = mergeSchemaProperties( mergedProps, sibResolved.jsonSchema.properties );
-                hasSiblingProps = true;
-            }
-        }
-
-        if( !hasSiblingProps ){ return resolved }
-
-        if( resolved )
-        {
-            return {
-                ...resolved,
-                jsonSchema :
-                {
-                    ...resolved.jsonSchema,
-                    properties : mergedProps
-                }
-            };
-        }
-
-        return {
-            jsonSchema       : { bsonType : 'object', properties : mergedProps },
-            validationLevel  : options?.validationLevel ?? 'strict',
-            validationAction : options?.validationAction ?? 'error'
-        };
+                self          : this,
+                prefix        : this._prefix,
+                jsonSchema    : this._jsonSchema,
+                schema        : this._schema,
+                siblingModels : ( this._models as any )?.getCollectionModels?.( this.collection.collectionName, ( this.collection as any )?.dbName )
+            },
+            options
+        );
     }
 
     async syncValidator( options?: ModelSyncValidatorOptions ): Promise<ModelSyncValidatorResult>
     {
-        return this.runOperation( async() =>
-        {
-            const resolved = this._resolveJsonSchema( options );
-            const dryRun = Boolean( options?.dryRun );
-
-            if( !resolved )
+        return this.runOperation(() => executeSyncValidator(
             {
-                return {
-                    collection       : this.collection.collectionName,
-                    applied          : false,
-                    created          : false,
-                    dryRun,
-                    validationLevel  : options?.validationLevel ?? 'strict',
-                    validationAction : options?.validationAction ?? 'error'
-                };
-            }
-
-            if( dryRun )
-            {
-                return {
-                    collection       : this.collection.collectionName,
-                    applied          : false,
-                    created          : false,
-                    dryRun           : true,
-                    jsonSchema       : resolved.jsonSchema,
-                    validationLevel  : resolved.validationLevel,
-                    validationAction : resolved.validationAction
-                };
-            }
-
-            const db = this._resolveDb();
-
-            if( !db || typeof db.command !== 'function' )
-            {
-                throw new ModelError( 'MODEL_DATABASE_UNAVAILABLE', this, 'Cannot resolve MongoDB Db instance for syncValidator()' );
-            }
-
-            const session = this._resolveSession( options?.session );
-            const validatorSpec = { $jsonSchema : resolved.jsonSchema };
-
-            try
-            {
-                await db.command(
-                    {
-                        collMod          : this.collection.collectionName,
-                        validator        : validatorSpec,
-                        validationLevel  : resolved.validationLevel,
-                        validationAction : resolved.validationAction
-                    },
-                    ...( session ? [{ session }] : [])
-                );
-
-                return {
-                    collection       : this.collection.collectionName,
-                    applied          : true,
-                    created          : false,
-                    dryRun           : false,
-                    jsonSchema       : resolved.jsonSchema,
-                    validationLevel  : resolved.validationLevel,
-                    validationAction : resolved.validationAction
-                };
-            }
-            catch( e: any )
-            {
-                if( e?.code !== 26 && e?.codeName !== 'NamespaceNotFound' ){ throw e }
-
-                if( typeof db.createCollection !== 'function' ){ throw e }
-
-                await db.createCollection(
-                    this.collection.collectionName,
-                    this._withSession(
-                        {
-                            validator        : validatorSpec,
-                            validationLevel  : resolved.validationLevel,
-                            validationAction : resolved.validationAction
-                        },
-                        options?.session
-                    )
-                );
-
-                return {
-                    collection       : this.collection.collectionName,
-                    applied          : true,
-                    created          : true,
-                    dryRun           : false,
-                    jsonSchema       : resolved.jsonSchema,
-                    validationLevel  : resolved.validationLevel,
-                    validationAction : resolved.validationAction
-                };
-            }
-        });
+                model             : this,
+                collection        : this.collection,
+                resolveJsonSchema : ( opts?: ModelSyncValidatorOptions ) => this._resolveJsonSchema( opts ),
+                resolveDb         : () => this._resolveDb(),
+                resolveSession    : ( explicitSession?: ClientSession ) => this._resolveSession( explicitSession ),
+                withSession       : <T extends Record<string, any>>( baseOptions: T, explicitSession?: ClientSession ) => this._withSession( baseOptions, explicitSession )
+            },
+            options
+        ));
     }
 
     protected async _validateWrite<T>(

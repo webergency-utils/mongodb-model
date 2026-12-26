@@ -14,6 +14,7 @@ import { extractTargetIdsFromFilter } from './cache.js';
 import { ModelAccessConfigError, ModelAccessDeniedError, ModelError, ModelIdCollisionError, ModelVersionConflictError } from './errors.js';
 import { ModelMutationOperation } from './events.js';
 import { flowGet, registerTransactionPostCommit } from './flow.js';
+import { collectParentSubdocIds, traversePathSegments } from './model-helpers/property-paths.js';
 import
 {
     LOG,
@@ -408,42 +409,7 @@ export abstract class AbstractPropertyModel
 
     #traversePathSegments( rootDoc: any, segments: ReadonlyArray<{ path : string, array : boolean }> ): any[]
     {
-        let nodes: any[] = [ rootDoc ];
-
-        for( const seg of segments )
-        {
-            const parts = seg.path.split( '.' ).filter( Boolean );
-            const next: any[] = [];
-
-            for( const node of nodes )
-            {
-                let cur: any = node;
-
-                for( let p = 0; p < parts.length; p++ )
-                {
-                    if( !cur || typeof cur !== 'object' )
-                    {
-                        cur = undefined;
-                        break;
-                    }
-
-                    cur = cur[parts[p]!];
-                }
-
-                if( seg.array )
-                {
-                    if( Array.isArray( cur )){ next.push( ...cur ) }
-                }
-                else if( cur && typeof cur === 'object' )
-                {
-                    next.push( cur );
-                }
-            }
-
-            nodes = next;
-        }
-
-        return nodes;
+        return traversePathSegments( rootDoc, segments );
     }
 
     async #subdocExistsWithoutVersion(
@@ -782,41 +748,7 @@ export abstract class AbstractPropertyModel
 
     #collectParentSubdocIds( parent: any ): Set<string>
     {
-        const used = new Set<string>();
-
-        if( !parent || typeof parent !== 'object' ){ return used }
-
-        const leaf = this.#paths[this.#paths.length - 1];
-        const parts = leaf ? leaf.path.split( '.' ).filter( Boolean ) : [];
-        let container: any = parent;
-
-        for( let i = 0; i < parts.length; i++ )
-        {
-            if( !container || typeof container !== 'object' )
-            {
-                container = undefined;
-                break;
-            }
-
-            container = container[parts[i]!];
-        }
-
-        if( Array.isArray( container ))
-        {
-            for( const item of container )
-            {
-                if( item && typeof item === 'object' && item.id !== undefined )
-                {
-                    used.add( String( this.dtoID( item.id )));
-                }
-            }
-        }
-        else if( container && typeof container === 'object' && container.id !== undefined )
-        {
-            used.add( String( this.dtoID( container.id )));
-        }
-
-        return used;
+        return collectParentSubdocIds( parent, this.#paths, ( id: any ) => this.dtoID( id ));
     }
 
     async create( parentID: any, dbe: Omit<DBE, 'id'>, id?: DTO['id'], options?: ModelCreateOptions ): Promise<DTO['id']>

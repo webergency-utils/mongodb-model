@@ -23,6 +23,7 @@ import
 }
     from './helpers/index.js';
 import { registerTransactionPostCommit } from './flow.js';
+import { applyUpsertSetOnInsertDefaults, collectSystemFieldValues } from './model-helpers/write-helpers.js';
 import { AbstractModels } from './models.js';
 import
 {
@@ -216,30 +217,13 @@ export abstract class AbstractModel
 
     #collectSystemFieldValues( doc: Record<string, any> ): Record<string, any>
     {
-        const saved: Record<string, any> = {};
-        const keys: string[] = [];
-
-        if( this._timestamps?.createdAt ){ keys.push( this._timestamps.createdAt ) }
-
-        if( this._timestamps?.updatedAt ){ keys.push( this._timestamps.updatedAt ) }
-
-        if( this._softDelete?.field ){ keys.push( this._softDelete.field ) }
-
-        if( this._softDelete?.deletedAtField ){ keys.push( this._softDelete.deletedAtField ) }
-
-        if( this._versioning?.field ){ keys.push( this._versioning.field ) }
-
-        if( this._discriminator?.field ){ keys.push( this._discriminator.field ) }
-
-        for( const k of keys )
-        {
-            if( Object.prototype.hasOwnProperty.call( doc, k ) && doc[k] !== undefined )
+        return collectSystemFieldValues( doc,
             {
-                saved[k] = doc[k];
-            }
-        }
-
-        return saved;
+                timestamps    : this._timestamps,
+                softDelete    : this._softDelete,
+                versioning    : this._versioning,
+                discriminator : this._discriminator
+            });
     }
 
     async #validateCreateDoc(
@@ -402,27 +386,14 @@ export abstract class AbstractModel
     ): Promise<DTO['id']>
     {
         const generatedDtoId = ( explicitId ?? ( targetIds.length === 1 ? targetIds[0] : await this.id())) as DTO['id'];
-        const setOnInsert: Record<string, any> = { ...( updateOps.$setOnInsert ?? {}) };
 
-        if( setOnInsert._id === undefined && updateOps.$set?._id === undefined && !this.#hasExactIdInFilter( finalMatch ))
-        {
-            setOnInsert._id = this.dbeID( generatedDtoId );
-        }
-
-        if( this._discriminator && setOnInsert[this._discriminator.field] === undefined && updateOps.$set?.[this._discriminator.field] === undefined )
-        {
-            setOnInsert[this._discriminator.field] = this._discriminator.value;
-        }
-
-        if( this._softDelete && setOnInsert[this._softDelete.field] === undefined && updateOps.$set?.[this._softDelete.field] === undefined )
-        {
-            setOnInsert[this._softDelete.field] = this._softDelete.field === this._softDelete.deletedAtField ? null : false;
-        }
-
-        if( Object.keys( setOnInsert ).length > 0 )
-        {
-            updateOps.$setOnInsert = setOnInsert;
-        }
+        applyUpsertSetOnInsertDefaults( updateOps,
+            {
+                hasExactId    : this.#hasExactIdInFilter( finalMatch ),
+                dbeId         : this.dbeID( generatedDtoId ),
+                discriminator : this._discriminator,
+                softDelete    : this._softDelete
+            });
 
         return generatedDtoId;
     }

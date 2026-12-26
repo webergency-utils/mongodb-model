@@ -26,6 +26,7 @@ export default defineConfig(
                 'src/types/**',
                 'src/index.ts',
                 'src/helpers/index.ts',
+                'src/operations.ts',
                 'src/symbols.ts'
             ],
             reporter    : [ 'text', 'text-summary', 'html', 'lcov' ],
