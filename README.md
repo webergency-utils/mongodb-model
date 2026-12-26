@@ -5,7 +5,7 @@ Type-safe MongoDB model abstraction for Node.js — schema-first inference, conv
 [![npm](https://img.shields.io/npm/v/@webergency-utils/mongodb-model)](https://www.npmjs.com/package/@webergency-utils/mongodb-model)
 [![license](https://img.shields.io/npm/l/@webergency-utils/mongodb-model)](./LICENSE)
 [![Maintenance](https://img.shields.io/badge/maintenance-active-brightgreen.svg)](#maintenance)
-[![dependencies](https://img.shields.io/badge/dependencies-5-brightgreen.svg)](https://www.npmjs.com/package/@webergency-utils/mongodb-model?activeTab=dependencies)
+[![dependencies](https://img.shields.io/badge/dependencies-4-brightgreen.svg)](https://www.npmjs.com/package/@webergency-utils/mongodb-model?activeTab=dependencies)
 [![npm downloads](https://img.shields.io/npm/dm/@webergency-utils/mongodb-model)](https://www.npmjs.com/package/@webergency-utils/mongodb-model)
 <br>
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/webergency-utils/mongodb-model/badge)](https://securityscorecards.dev/viewer/?uri=github.com/webergency-utils/mongodb-model)
@@ -70,11 +70,13 @@ await models.shutdown();
 npm install @webergency-utils/mongodb-model
 ```
 
-`mongodb` is a normal dependency of this package (not a peer dependency). Prefer a single `mongodb` install in your dependency tree so app and library share one `ObjectId` class. If two copies are present, the library still rewrites foreign ObjectId-like values to its own `ObjectId` on query and write paths.
+**Requirements:** Node.js `>=22.24.0` (required by `mongodb@^8.0.0`).
+
+`mongodb` (`^8.0.0`) is a normal dependency of this package (not a peer dependency). Prefer a single `mongodb` install in your dependency tree so app and library share one `ObjectId` class. If two copies are present, the library still rewrites foreign ObjectId-like values to its own `ObjectId` on query and write paths.
 
 `snappy` is declared in `optionalDependencies` for MongoDB wire-protocol compression. When native `snappy` bindings are installed, `AbstractModels` defaults `compressors` to `['snappy']`; if `snappy` is omitted (`npm install --omit=optional`) or unavailable on the target platform, `resolveDefaultCompressors()` falls back automatically to Node's built-in `['zlib']`.
 
-Auth for named access policies is read from Flow scope. Pass it with `models.scope.execute(fn, { auth })` (or equivalent Flow start); `scope.assign` alone is not enough outside an active flow.
+Auth for named access policies is read from async scope backed by Node's built-in `AsyncLocalStorage` (with automatic interop if the host app uses `@liqd-js/flow`). Pass it with `models.scope.execute(fn, { auth })` (or equivalent scope start); `scope.assign` alone is not enough outside an active scope.
 
 See `example/` for a full domain (organizations → jobs → embedded applications) with converters, smart filters, computed properties, employer/recruiter access, cursors, and streams.
 
@@ -91,7 +93,7 @@ See `example/` for a full domain (organizations → jobs → embedded applicatio
 - **Pagination & cursor security:** Opaque cursors from `list` (`next:` / `prev:`) are strictly validated against non-array payloads and NoSQL operator injection (throwing `ModelCursorError`), with optional HMAC-SHA256 signing via `cursorSecret`; `stream` yields one converted document at a time.
 - **Dual ObjectId installs:** BSON resolve / update / access / cursor paths coerce foreign ObjectId-like values.
 
-Runtime dependencies (5): `mongodb` (driver & BSON types), `@liqd-js/flow` (async request context & transaction session propagation), `@webergency-utils/aggregator` (same-tick `get` / `getMany` DataLoader batching), `@webergency-utils/object-hash` (deterministic access-filter scope hashing), `@webergency-utils/mongodb-query-optimizer` (aggregation pipeline stage fusion & pruning). Optional dependency (1): `snappy` (wire compression, with automatic built-in `zlib` fallback).
+Runtime dependencies (4): `mongodb` (driver & BSON types), `@webergency-utils/aggregator` (same-tick `get` / `getMany` DataLoader batching), `@webergency-utils/object-hash` (deterministic access-filter scope hashing), `@webergency-utils/mongodb-query-optimizer` (aggregation pipeline stage fusion & pruning). Async request context & transaction session propagation use Node's built-in `AsyncLocalStorage` (with automatic fallback interop when `@liqd-js/flow` is active). Optional dependency (1): `snappy` (wire compression, with automatic built-in `zlib` fallback).
 
 ## Glossary
 
@@ -167,11 +169,11 @@ In-memory TTL/LRU cache with optional distributed L2 store (`cache: true | Model
 Configure `observability` on `AbstractModels`, `AbstractModel`, or `AbstractPropertyModel` (`boolean | ObservabilityOptions`) and/or subscribe via `models.on(event, handler)` and `model.on(event, handler)`:
 
 - **Selective Operation Filtering (`operations`):** Pass an array of categories/operations (e.g. `['mutation']`, `['find', 'aggregate', 'update', 'delete']`) or a boolean override map (e.g. `{ mutation: true, delete: false }`, `{ internal: false }`). Supported category tokens: `'query'`, `'mutation'`, `'create'`, `'update'`, `'delete'`, `'cache'`, `'error'`, `'slowQuery'`, `'internal'`, plus exact operations (`'get'`, `'getMany'`, `'find'`, `'list'`, `'stream'`, `'aggregate'`, `'count'`, `'exists'`, `'create'`, `'createFrom'`, `'createMany'`, `'update'`, `'updateOne'`, `'updateMany'`, `'delete'`, `'deleteMany'`).
-- **Zero-Overhead Fast Path:** Disabled read queries skip payload construction and `@liqd-js/flow` lookups in O(1) unless `slowQueryMs` is exceeded (`slowQuery` event) or an `error` occurs (`error` event).
+- **Zero-Overhead Fast Path:** Disabled read queries skip payload construction and scope lookups in O(1) unless `slowQueryMs` is exceeded (`slowQuery` event) or an `error` occurs (`error` event).
 - **Three-Tier Context Resolution (`context` & `traceID`):** Merged synchronously when an event is observed in priority order:
   1. Per-call `options.context` (and `options.traceID`) on any read or mutation call
   2. Scoped `context` object in `models.scope.execute(fn, { context: { route: 'POST /jobs' }, traceID: 'req-1' })`
-  3. `observability.context` configured as an array of `@liqd-js/flow` scope keys (e.g. `['userID', 'tenant']`) or a synchronous resolver `() => Record<string, unknown> | undefined`
+  3. `observability.context` configured as an array of scope keys (e.g. `['userID', 'tenant']`) or a synchronous resolver `() => Record<string, unknown> | undefined`
 - **Rich Caller Metadata & Internal Pre-Queries:**
   - `ModelQueryEvent`, `ModelSlowQueryEvent`, and `ModelErrorEvent` include `query?: ModelQueryContext` (`filter`, `smartFilter`, `computedProperties`, `sort`, `limit`, `skip`, `cursor`, `access`, `ids`).
   - `ModelMutationEvent` includes `ids`, `parentID` (for `PropertyModel` creates), `filter`, and `smartFilter`.
@@ -190,7 +192,7 @@ Configure `observability` on `AbstractModels`, `AbstractModel`, or `AbstractProp
 
 ### Transactions, Validation & Cursor Pagination
 
-- **Transactions (`models.transaction(fn)` & `options.session`)**: `await models.transaction(async (session) => { ... })` automatically propagates the active `ClientSession` through `@liqd-js/flow` to every read (`get`, `getMany`, `find`, `list`, `stream`, `count`, `exists`, `aggregate`, `distinct`) and write (`create`, `createFrom`, `createMany`, `update`, `updateOne`, `updateMany`, `upsert`, `delete`, `deleteMany`, `restore`, `restoreMany`, `hardDelete`, `hardDeleteMany`, `bulkWrite`) inside the callback. You can also pass `{ session }` per call. Active transactions bypass reading/populating `ModelCache` and replay cache invalidations after commit.
+- **Transactions (`models.transaction(fn)` & `options.session`)**: `await models.transaction(async (session) => { ... })` automatically propagates the active `ClientSession` through `AsyncLocalStorage` scope to every read (`get`, `getMany`, `find`, `list`, `stream`, `count`, `exists`, `aggregate`, `distinct`) and write (`create`, `createFrom`, `createMany`, `update`, `updateOne`, `updateMany`, `upsert`, `delete`, `deleteMany`, `restore`, `restoreMany`, `hardDelete`, `hardDeleteMany`, `bulkWrite`) inside the callback. You can also pass `{ session }` per call. Active transactions bypass reading/populating `ModelCache` and replay cache invalidations after commit.
 - **Runtime Validation (`validate`)**: Pass a function `(data, ctx) => ...`, a Standard Schema v1 (`~standard.validate`), a Zod/Valibot-compatible schema (`safeParse` / `safeParseAsync` / `parse`), or `{ create?, update? }` in `defineModel` / `definePropertyModel` (or override `protected validate(data, ctx)` on subclasses). Failures throw `ModelValidationError` (`MODEL_VALIDATION_ERROR`, with `issues`) and emit `error` observability events.
 - **Keyset Cursor Pagination (`after` / `before` / `nextCursor` / `prevCursor`)**: `list()` results include ready-to-pass `page.nextCursor` (`next:<token>`) and `page.prevCursor` (`prev:<token>`) alongside `page.cursors`. `list()`, `stream()`, `find()`, and `aggregate()` accept `{ after }` and `{ before }` (either raw base64url tokens or prefixed tokens) in addition to `{ cursor }`.
 
@@ -287,7 +289,7 @@ Configure `observability` on `AbstractModels`, `AbstractModel`, or `AbstractProp
 
 ### Helpers (selected)
 
-Re-exported helpers include `objectHash`, `objectFlatten`, `deleteNullishProperties`, `i18n`, `resolveBSONObject`, `getCursor`, `generateCursorCondition`, `mergeSortIntoInclusionProjection`, `normalizeMongoJsonSchema`, `extractSchemaJsonSchema`, `resolveModelJsonSchema`, `resolveDefaultCompressors`, `generateRandomId`, `createIdGenerator`, `estimateIdCollisionRisk`, `getActiveSession`, and related utilities. Pipeline/converter/access internals (`PipelineBuilder`, `ConverterManager`, `AccessControl`) and internal symbols (`REGISTER_MODEL`, `GET_PARENT`, `GET_OPTIMIZER_OPTIONS`, `GET_OBSERVABILITY_OPTIONS`, `HAS_OBSERVABILITY_LISTENERS`, `EMIT_OBSERVABILITY_EVENT`, `RESOLVED_OPERATION_FILTER`, `RESOLVED_SESSION`, `GET_CURSOR_SECRET`) are exported for advanced composition.
+Re-exported helpers include `objectHash`, `objectFlatten`, `deleteNullishProperties`, `i18n`, `resolveBSONObject`, `getCursor`, `generateCursorCondition`, `mergeSortIntoInclusionProjection`, `normalizeMongoJsonSchema`, `extractSchemaJsonSchema`, `resolveModelJsonSchema`, `resolveDefaultCompressors`, `generateRandomId`, `createIdGenerator`, `estimateIdCollisionRisk`, `getActiveSession`, and related utilities. Pipeline/converter/access internals (`PipelineBuilder`, `type PipelineParams`, `type ResolvedModelJsonSchema`, `ConverterManager`, `AccessControl`) and internal symbols (`CLEAR_LOCAL_CACHE`, `EMIT_OBSERVABILITY_EVENT`, `GET_ANCESTORS`, `GET_CURSOR_SECRET`, `GET_DISCRIMINATOR`, `GET_MANAGED_INDEXES`, `GET_OBSERVABILITY_OPTIONS`, `GET_OPTIMIZER_OPTIONS`, `GET_PARENT`, `HAS_OBSERVABILITY_LISTENERS`, `INCLUDE_DELETED`, `INVALIDATE_COLLECTION_CACHE`, `REGISTER_MODEL`, `RESOLVED_ACCESS`, `RESOLVED_OPERATION_FILTER`, `RESOLVED_SESSION`) are exported for advanced composition.
 
 ### Errors
 
